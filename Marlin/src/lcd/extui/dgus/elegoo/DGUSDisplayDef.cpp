@@ -5083,93 +5083,10 @@
 
       case SelectLanguageKey:
       {
-        if(recdat.data[0] == 1)
-        {
-          RTS_SndData(1, VP_LANGUGE_SELECT_1);
-          RTS_SndData(0, VP_LANGUGE_SELECT_2);
-          RTS_SndData(0, VP_LANGUGE_SELECT_3);
-          RTS_SndData(0, VP_LANGUGE_SELECT_4);
-          RTS_SndData(0, VP_LANGUGE_SELECT_5);
-          RTS_SndData(0, VP_LANGUGE_SELECT_6);
-          RTS_SndData(0, VP_LANGUGE_SELECT_7);
-          RTS_SndData(0, VP_LANGUGE_SELECT_8);
-        }
-        else if(recdat.data[0] == 2)
-        {
-          RTS_SndData(0, VP_LANGUGE_SELECT_1);
-          RTS_SndData(1, VP_LANGUGE_SELECT_2);
-          RTS_SndData(0, VP_LANGUGE_SELECT_3);
-          RTS_SndData(0, VP_LANGUGE_SELECT_4);
-          RTS_SndData(0, VP_LANGUGE_SELECT_5);
-          RTS_SndData(0, VP_LANGUGE_SELECT_6);
-          RTS_SndData(0, VP_LANGUGE_SELECT_7);
-          RTS_SndData(0, VP_LANGUGE_SELECT_8);
-        }
-        else if(recdat.data[0] == 3)
-        {
-          RTS_SndData(0, VP_LANGUGE_SELECT_1);
-          RTS_SndData(0, VP_LANGUGE_SELECT_2);
-          RTS_SndData(1, VP_LANGUGE_SELECT_3);
-          RTS_SndData(0, VP_LANGUGE_SELECT_4);
-          RTS_SndData(0, VP_LANGUGE_SELECT_5);
-          RTS_SndData(0, VP_LANGUGE_SELECT_6);
-          RTS_SndData(0, VP_LANGUGE_SELECT_7);
-          RTS_SndData(0, VP_LANGUGE_SELECT_8);
-        }
-        else if(recdat.data[0] == 4)
-        {
-          RTS_SndData(0, VP_LANGUGE_SELECT_1);
-          RTS_SndData(0, VP_LANGUGE_SELECT_2);
-          RTS_SndData(0, VP_LANGUGE_SELECT_3);
-          RTS_SndData(1, VP_LANGUGE_SELECT_4);
-          RTS_SndData(0, VP_LANGUGE_SELECT_5);
-          RTS_SndData(0, VP_LANGUGE_SELECT_6);
-          RTS_SndData(0, VP_LANGUGE_SELECT_7);
-          RTS_SndData(0, VP_LANGUGE_SELECT_8);
-        }
-        else if(recdat.data[0] == 5)
-        {
-          RTS_SndData(0, VP_LANGUGE_SELECT_1);
-          RTS_SndData(0, VP_LANGUGE_SELECT_2);
-          RTS_SndData(0, VP_LANGUGE_SELECT_3);
-          RTS_SndData(0, VP_LANGUGE_SELECT_4);
-          RTS_SndData(1, VP_LANGUGE_SELECT_5);
-          RTS_SndData(0, VP_LANGUGE_SELECT_6);
-          RTS_SndData(0, VP_LANGUGE_SELECT_7);
-          RTS_SndData(0, VP_LANGUGE_SELECT_8);
-        }
-        else if(recdat.data[0] == 6)
-        {
-          RTS_SndData(0, VP_LANGUGE_SELECT_1);
-          RTS_SndData(0, VP_LANGUGE_SELECT_2);
-          RTS_SndData(0, VP_LANGUGE_SELECT_3);
-          RTS_SndData(0, VP_LANGUGE_SELECT_4);
-          RTS_SndData(0, VP_LANGUGE_SELECT_5);
-          RTS_SndData(1, VP_LANGUGE_SELECT_6);
-          RTS_SndData(0, VP_LANGUGE_SELECT_7);
-          RTS_SndData(0, VP_LANGUGE_SELECT_8);
-        }
-        else if(recdat.data[0] == 7)
-        {
-          RTS_SndData(0, VP_LANGUGE_SELECT_1);
-          RTS_SndData(0, VP_LANGUGE_SELECT_2);
-          RTS_SndData(0, VP_LANGUGE_SELECT_3);
-          RTS_SndData(0, VP_LANGUGE_SELECT_4);
-          RTS_SndData(0, VP_LANGUGE_SELECT_5);
-          RTS_SndData(0, VP_LANGUGE_SELECT_6);
-          RTS_SndData(1, VP_LANGUGE_SELECT_7);
-          RTS_SndData(0, VP_LANGUGE_SELECT_8);
-        }
-        else if(recdat.data[0] == 8)
-        {
-          RTS_SndData(0, VP_LANGUGE_SELECT_1);
-          RTS_SndData(0, VP_LANGUGE_SELECT_2);
-          RTS_SndData(0, VP_LANGUGE_SELECT_3);
-          RTS_SndData(0, VP_LANGUGE_SELECT_4);
-          RTS_SndData(0, VP_LANGUGE_SELECT_5);
-          RTS_SndData(0, VP_LANGUGE_SELECT_6);
-          RTS_SndData(0, VP_LANGUGE_SELECT_7);
-          RTS_SndData(1, VP_LANGUGE_SELECT_8);
+        // English-only build (LCD_LANGUAGE == en): lock display selection to English to save Flash
+        RTS_SndData(1, VP_LANGUGE_SELECT_1);
+        for (uint16_t vp = VP_LANGUGE_SELECT_2; vp <= VP_LANGUGE_SELECT_8; vp++) {
+          RTS_SndData(0, vp);
         }
       }
       break;
