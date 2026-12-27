@@ -1,3 +1,67 @@
+# Elegoo Neptune 3 Pro — Marlin 2.1.x Stable Fork
+
+Firmware Marlin 2.1.x dedicato e pronto all'uso per **Elegoo Neptune 3 Pro** (scheda `ZNP Robin Nano DW` / `STM32F401RC`, 224 KiB Flash utili post-bootloader + 4 KB EEPROM I2C esterna), derivato da `vehystrix/Elegoo-Neptune-marlin` (`Neptune3P`).
+
+### Caratteristiche principali di questa build
+- **Profilo `NEPTUNE_3_PRO` unico di default** (`Marlin/Configuration.h`): piatto `235 × 232 mm`, E-steps `380`, griglia ABL `6 × 6` (36 punti), compilabile direttamente con `pio run -e MKS_E3_V2` senza flag `-D` esterni.
+- **Salvataggio EEPROM automatico e verificato dopo l'ABL** (`Marlin/src/lcd/extui/dgus/elegoo/DGUSDisplayDef.cpp`): al completamento della routine `G29` da touchscreen (`RTS_AutoBedLevelPage()`), il firmware valida la mesh e invoca automaticamente `settings.save()`, verificandone il valore di ritorno booleano con conferma/errore su seriale (`echo:EEPROM save OK` / `Error:EEPROM save FAILED`) e popup di errore sul display TJC (`err_sdwrite`) in caso di fallimento. La stessa verifica è attiva anche al salvataggio dello Z-Offset.
+- **Supporto Archi `G2`/`G3` (`ARC_SUPPORT`) ABILITATO** (`Marlin/Configuration_adv.h`): riabilitato mantenendo attivi `FT_MOTION` (`POLY5`) e `MEATPACK_ON_SERIAL_PORT_1`, con occupazione misurata di **RAM `38.8%`** (25.460 / 65.536 byte) e **Flash `95.1%`** (218.032 / 229.376 byte; `.bin` `218.544` byte — sotto la soglia di sicurezza del 97% con oltre 10,5 KiB liberi).
+- **Build automatica via GitHub Actions** (`.github/workflows/build-neptune-3-pro.yml`): compila su Ubuntu con PlatformIO e pubblica `ZNP_ROBIN_NANO.bin` come artifact **`Neptune-3-Pro-Firmware`**.
+
+---
+
+## 1. Download e Flash via microSD
+
+1. **Ottieni il file `ZNP_ROBIN_NANO.bin`:**
+   - Dalla scheda **Actions → Build Elegoo Neptune 3 Pro Firmware**, apri l'ultima esecuzione riuscita e scarica l'artifact **`Neptune-3-Pro-Firmware`** (estrai lo ZIP per ottenere `ZNP_ROBIN_NANO.bin`).
+   - Oppure compila in locale con PlatformIO:
+     ```bash
+     pio run -e MKS_E3_V2
+     ```
+     Il binario verrà generato in `.pio/build/MKS_E3_V2/ZNP_ROBIN_NANO.bin`.
+2. **Prepara la microSD:**
+   - Usa una microSD formattata in **FAT32** (dimensione unità di allocazione **4096 byte**, capacità consigliata ≤ 32 GB).
+   - Copia `ZNP_ROBIN_NANO.bin` nella **directory principale (root)** della microSD.
+3. **Esegui il flash:**
+   - Spegni completamente la stampante.
+   - Inserisci la microSD nello slot della scheda madre.
+   - Accendi la stampante: lo schermo mostrerà l'avanzamento dell'aggiornamento per circa 15–30 secondi, quindi si avvierà il nuovo firmware.
+   - Al termine, spegni o estrai la microSD e **rimuovi `ZNP_ROBIN_NANO.bin`** (o il file rinominato dal bootloader) per evitare riflash involontari al riavvio successivo.
+
+> **Nota importante (`EEPROM_INIT_NOW`):** al primo avvio dopo il flash di una nuova build, la EEPROM viene reinizializzata ai valori di default. È quindi **obbligatorio** eseguire la procedura di livellamento a piatto caldo e calibrazione Z-Offset qui sotto prima di lanciare la prima stampa.
+
+---
+
+## 2. Procedura obbligatoria: Livellamento a piatto caldo (60 °C) e salvataggio Z-Offset
+
+1. **Preriscaldamento e pulizia:**
+   - Accendi la stampante e preriscalda il piatto a **60 °C** (l'ugello verrà gestito a **140 °C** da `PREHEAT_BEFORE_LEVELING`, temperatura sicura anti-trasudamento).
+   - Attendi **5–10 minuti** affinché il piatto raggiunga l'equilibrio termico e pulisci la punta dell'ugello da eventuali residui di filamento.
+2. **Avvio Auto Bed Leveling (ABL 6×6):**
+   - Dal touchscreen seleziona **Level** e conferma l'avvio del livellamento automatico (`G29`).
+   - La stampante sonderà tutti i **36 punti (6×6)**.
+   - Al completamento di `G29`, la mesh viene **salvata automaticamente e verificata in EEPROM** (se dovessero verificarsi errori di scrittura EEPROM verrà mostrato un avviso sul display e un messaggio `Error:` su seriale).
+3. **Calibrazione e salvataggio dello Z-Offset:**
+   - Al termine del probing l'ugello si posiziona al centro del piatto (`Z = 0.1 mm`) e compare la schermata di regolazione Z-Offset.
+   - Posiziona un foglio di carta A4 tra ugello e piatto e regola lo Z-Offset a step di `0.01 mm` / `0.1 mm` finché il foglio scorre con un attrito leggero e uniforme.
+   - Premi **Indietro / Salva** sul touchscreen per memorizzare definitivamente lo Z-Offset in EEPROM.
+4. **Verifica (opzionale via USB/Seriale):**
+   - Invia `M503` da Pronterface/OctoPrint per verificare che `M851 Z...` (Z-Offset) e la matrice `M420` (mesh 6×6) siano presenti in EEPROM.
+
+---
+
+## 3. Impostazioni consigliate per OrcaSlicer
+
+| Parametro OrcaSlicer | Valore consigliato | Note |
+| :--- | :--- | :--- |
+| **G-code flavor (Dialetto)** | **`Marlin 2`** | Dialetto nativo del firmware Marlin 2.1.x |
+| **Area di stampa** | **`235 × 232 mm`** (Z max `280 mm`) | Corrisponde ai limiti `X_BED_SIZE` / `Y_BED_SIZE` della Neptune 3 Pro |
+| **Z-Hop when retracting** | **`0.4 mm`** | Previene urti dell'ugello sul pezzo/infill e migliora la qualità sui tratti di travel |
+| **Arc fitting (`G2`/`G3`)** | **Supportato (`ARC_SUPPORT` ABILITATO)** | Il firmware supporta nativamente `G2`/`G3` (`MIN_ARC_SEGMENT_MM 0.1`, `MAX_ARC_SEGMENT_MM 1.0`). *Arc fitting* può quindi essere attivato in sicurezza in OrcaSlicer per curve più fluide e file G-code più compatti |
+| **Start G-code (Mesh ABL)** | `G28` seguito da **`M420 S1`** | Carica e attiva esplicitamente la mesh salvata in EEPROM a inizio stampa (`RESTORE_LEVELING_AFTER_G28` è comunque abilitato nel firmware) |
+
+---
+
 <p align="center"><img src="buildroot/share/pixmaps/logo/marlin-outrun-nf-500.png" height="250" alt="MarlinFirmware's logo" /></p>
 
 <h1 align="center">Marlin 3D Printer Firmware</h1>

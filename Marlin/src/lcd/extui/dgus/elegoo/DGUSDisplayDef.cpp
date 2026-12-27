@@ -2340,6 +2340,23 @@
     #endif    
   }
 
+  #if ENABLED(EEPROM_SETTINGS)
+    static bool RTS_SaveSettingsVerified(FSTR_P const context)
+    {
+      #if ENABLED(DEBUG_EEPROM_READWRITE_EXTRA)
+        SERIAL_ECHOLNPGM("Saving settings from lcd (", context, ")");
+      #endif
+      const bool saved = settings.save();
+      if (saved) {
+        SERIAL_ECHO_MSG("EEPROM save OK (", context, ")");
+      }
+      else {
+        SERIAL_ERROR_MSG("EEPROM save FAILED (", context, ")");
+      }
+      return saved;
+    }
+  #endif
+
   void RTS_AutoBedLevelPage()
   {
     if(waitway == 3)
@@ -2348,6 +2365,21 @@
 
       #if ENABLED(RTS_AVAILABLE)
         rtscheck.RTS_SndData(ExchangePageBase + 22, ExchangepageAddr);
+      #endif
+
+      bool eeprom_saved = true;
+      #if ENABLED(EEPROM_SETTINGS)
+        #if HAS_LEVELING
+          if (leveling_is_valid()) {
+            eeprom_saved = RTS_SaveSettingsVerified(F("ABL"));
+          }
+          else {
+            eeprom_saved = false;
+            SERIAL_ERROR_MSG("ABL mesh invalid, skipping EEPROM save");
+          }
+        #else
+          eeprom_saved = RTS_SaveSettingsVerified(F("ABL"));
+        #endif
       #endif
 
       #if ENABLED(TJC_AVAILABLE)
@@ -2376,8 +2408,16 @@
         LCD_SERIAL_2.printf("leveling.tm0.en=0");
         LCD_SERIAL_2.printf("\xff\xff\xff");
 
-        LCD_SERIAL_2.printf("page warn_zoffset");
-        LCD_SERIAL_2.printf("\xff\xff\xff");               
+        if (eeprom_saved) {
+          LCD_SERIAL_2.printf("page warn_zoffset");
+          LCD_SERIAL_2.printf("\xff\xff\xff");
+        }
+        else {
+          LCD_SERIAL_2.printf("page err_sdwrite");
+          LCD_SERIAL_2.printf("\xff\xff\xff");
+        }
+      #else
+        UNUSED(eeprom_saved);
       #endif
     }
   }
@@ -5373,10 +5413,12 @@
         {
           Update_Time_Value = RTS_UPDATE_VALUE;
           #if ENABLED(EEPROM_SETTINGS)
-          #if ENABLED(DEBUG_EEPROM_READWRITE_EXTRA)
-          SERIAL_ECHOLNPGM("Saving settings from lcd " STRINGIFY(__LINE__));
-          #endif
-            settings.save();
+            if (!RTS_SaveSettingsVerified(F("Z-offset"))) {
+              #if ENABLED(TJC_AVAILABLE)
+                LCD_SERIAL_2.printf("page err_sdwrite");
+                LCD_SERIAL_2.printf("\xff\xff\xff");
+              #endif
+            }
           #endif
           queue.enqueue_now_P(PSTR("G1 F1000 Z15.0"));
         }
@@ -5621,6 +5663,8 @@
             waitway = 3;
             RTS_SndData(1, AUTO_BED_LEVEL_ICON_VP);
             RTS_SndData(ExchangePageBase + 38, ExchangepageAddr);
+            // G29 executes asynchronously from the queue; upon completion it calls
+            // RTS_AutoBedLevelPage() (waitway == 3), which verifies the mesh and saves it to EEPROM.
             queue.enqueue_now_P(PSTR("G29"));
             planner.synchronize();
             // Move to 0.1mm from the bed, to offset the 5mm from EVENT_GCODE_AFTER_G29
@@ -5909,10 +5953,12 @@
         else if(recdat.data[0] == 0x15)
         {
           #if ENABLED(EEPROM_SETTINGS)
-          #if ENABLED(DEBUG_EEPROM_READWRITE_EXTRA)
-          SERIAL_ECHOLNPGM("Saving settings from lcd " STRINGIFY(__LINE__));
-          #endif
-            settings.save();
+            if (!RTS_SaveSettingsVerified(F("Level"))) {
+              #if ENABLED(TJC_AVAILABLE)
+                LCD_SERIAL_2.printf("page err_sdwrite");
+                LCD_SERIAL_2.printf("\xff\xff\xff");
+              #endif
+            }
           #endif
         }
         else if(recdat.data[0] == 0x16) //printpause恢复页面后获取一次信息
