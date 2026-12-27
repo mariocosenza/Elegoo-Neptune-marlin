@@ -7,6 +7,7 @@ Dedicated, high-efficiency Marlin 2.1.x firmware for the **Elegoo Neptune 3 Pro*
   - `235 × 232 mm` bed, `380` default E-steps, builds cleanly with `pio run -e MKS_E3_V2` without external `-D` flags.
   - Secondary UI languages removed (`LCD_LANGUAGE_2..5` disabled, `SelectLanguageKey` locked to English) and non-essential serial capability dumps disabled (`EXTENDED_CAPABILITIES_REPORT`, `M115_GEOMETRY_REPORT`, `AUTO_REPORT_SD_STATUS`) to maintain **>7% free Flash headroom**, while keeping **`M503`** enabled for EEPROM backup/verification.
 - **Advanced Motion & Extrusion Physics (Slicer-Managed Retraction — `FWRETRACT` Disabled):**
+  - **Factory-Calibrated `FT_MOTION` (`POLY5`) & Input Shaping:** ships pre-calibrated specifically for this Neptune 3 Pro with **`X = 48.0 Hz`**, **`Y = 39.0 Hz`**, and **`0.1` damping ratio** (`FTM_SHAPING_DEFAULT_FREQ_X/Y` and `SHAPING_FREQ_X/Y` baked into firmware defaults — zero manual frequency entry needed after `M502`).
   - **`SMOOTH_LIN_ADVANCE` + `LIN_ADVANCE` (`K = 0.08`, `ADVANCE_TAU = 0.02`, `1000 Hz`):** software low-pass pressure filter eliminating extrusion acceleration spikes on the Direct Drive gears, working in synergy with **`FT_MOTION` (`POLY5`)**.
   - **`ADAPTIVE_STEP_SMOOTHING` + `EDGE_STEPPING`** *(Marlin 2.1.x successor to `SQUARE_WAVE_STEPPING`, safely gated via `AXIS_HAS_DEDGE`)* for ultra-smooth low-speed micro-stepping and reduced step ISR overhead.
   - **`ARC_SUPPORT` (`G2`/`G3`, `0.5–1.0 mm`) + `SLOWDOWN` + `MIN_STEPS_PER_SEGMENT 8` + `BLOCK_BUFFER_SIZE 32`:** eliminates planner micro-stalls on high-speed arcs and Gyroid infill.
@@ -20,8 +21,8 @@ Dedicated, high-efficiency Marlin 2.1.x firmware for the **Elegoo Neptune 3 Pro*
   - **`POWER_LOSS_RECOVERY` disabled** + **`SD_CHECK_AND_RETRY` enabled** + planner-priority DWIN telemetry deferral (`115200` bps) for zero SD SPI stutters and zero perimeter blobs.
 - **Safety, Live Z-Offset & Host Integration:** `BABYSTEPPING` + `BABYSTEP_ZPROBE_OFFSET` + `BABYSTEP_ALWAYS_AVAILABLE` (live sync with `M851 Z`), `PARK_HEAD_ON_PAUSE` (`X10 Y10 Z+15 mm`, Direct Drive `70 mm` unload/load), `HOST_ACTION_COMMANDS` + `HOST_PROMPT_SUPPORT`.
 - **Verified Memory Footprint (`MKS_E3_V2` / `STM32F401RC`):**
-  - **Flash (ELF):** **`92.3%`** (`211,616 / 229,376` bytes; `.bin` `212,120` bytes = **`92.48%`**, `17,256` bytes free — limit `≤ 96%`)
-  - **RAM:** **`41.9%`** (`27,436 / 65,536` bytes — limit `≤ 85%`)
+  - **Flash (ELF):** **`92.3%`** (`211,624 / 229,376` bytes; `.bin` `212,128` bytes = **`92.48%`**, `17,248` bytes free — limit `≤ 96%`)
+  - **RAM:** **`42.8%`** (`28,064 / 65,536` bytes — limit `≤ 85%`)
 
 ---
 
@@ -43,8 +44,8 @@ Dedicated, high-efficiency Marlin 2.1.x firmware for the **Elegoo Neptune 3 Pro*
 
 Run the 5 `.gcode` files extracted from **`Neptune-3-Pro-Firmware`** in order after flashing:
 
-1. **`01_reset_eeprom.gcode` — EEPROM Initialization:**
-   - Runs `M502` → `M500` → `M503` to cleanly initialize the external 4 KB I2C EEPROM after flashing (`EEPROM_INIT_NOW`).
+1. **`01_reset_eeprom.gcode` — EEPROM Initialization & Calibrated FTMotion Activation:**
+   - Runs `M502` (loads factory defaults with calibrated `X = 48.0 Hz` / `Y = 39.0 Hz`), enables **`FT_MOTION` (`POLY5`)** with `M493 S1`, explicitly confirms the calibrated ZV shaper frequencies (`M493 X C1 A48.0 I0.1`, `M493 Y C1 A39.0 I0.1`), saves to EEPROM (`M500`), and prints full serial verification (`M503`).
 2. **`02_thermal_autotune_mpc_pid.gcode` — MPC Hotend & PID Bed Autotune:**
    - Positions the nozzle at bed center (`Z = 1 mm`), sets part cooling to 100% (`M106 S255`), runs **`M306 T`** (MPC hotend model calibration), then turns the fan off and runs **`M303 E-1 S60 C8 U1`** (60 °C bed PID calibration), saving everything with `M500`.
 3. **Mandatory Hot-Bed 7×7 ABL (60 °C / 140 °C) & Z-Offset Save (Touchscreen):**

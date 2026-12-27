@@ -163,6 +163,48 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         and not has_define(adv, "FWRETRACT"),
         "FT_MOTION POLY5 active; FWRETRACT disabled (slicer-managed)",
     )
+    ftm_x_ok = (
+        re.search(
+            r"#\s*if\s+NEPTUNE_3_PRO\s+#\s*define\s+FTM_SHAPING_DEFAULT_FREQ_X\s+48(?:\.0)?f",
+            adv,
+            flags=re.MULTILINE,
+        )
+        is not None
+    )
+    ftm_y_ok = (
+        re.search(
+            r"#\s*if\s+NEPTUNE_3_PRO\s+#\s*define\s+FTM_SHAPING_DEFAULT_FREQ_Y\s+39(?:\.0)?f",
+            adv,
+            flags=re.MULTILINE,
+        )
+        is not None
+    )
+    is_x_ok = (
+        re.search(
+            r"#\s*if\s+NEPTUNE_3_PRO\s+#\s*define\s+SHAPING_FREQ_X\s+48(?:\.0)?\b",
+            adv,
+            flags=re.MULTILINE,
+        )
+        is not None
+    )
+    is_y_ok = (
+        re.search(
+            r"#\s*if\s+NEPTUNE_3_PRO\s+#\s*define\s+SHAPING_FREQ_Y\s+39(?:\.0)?\b",
+            adv,
+            flags=re.MULTILINE,
+        )
+        is not None
+    )
+    check(
+        "Calibrated FTMotion & Input Shaping (X=48 Hz, Y=39 Hz)",
+        ftm_x_ok
+        and ftm_y_ok
+        and is_x_ok
+        and is_y_ok
+        and has_define(adv, "FTM_SHAPING_ZETA_X", r"0\.1f")
+        and has_define(adv, "FTM_SHAPING_ZETA_Y", r"0\.1f"),
+        "Factory defaults calibrated: X=48.0 Hz, Y=39.0 Hz, damping=0.1 (POLY5)",
+    )
     check(
         "EDGE_STEPPING (Square Wave) & ADAPTIVE_STEP_SMOOTHING",
         has_define(adv, "ADAPTIVE_STEP_SMOOTHING")
@@ -272,14 +314,19 @@ def generate_01_reset_eeprom(out_dir: Path) -> Path:
     content = "\n".join(
         [
             "; =====================================================================",
-            "; Elegoo Neptune 3 Pro — 01: Reset & Initialize EEPROM",
+            "; Elegoo Neptune 3 Pro — 01: Reset EEPROM & Enable Calibrated FTMotion",
             "; Run ONCE right after flashing a new firmware build via microSD.",
+            "; Loads factory defaults (X=48.0 Hz, Y=39.0 Hz, damping 0.1, POLY5),",
+            "; enables FTMotion (M493 S1) with calibrated X/Y frequencies, and saves.",
             "; =====================================================================",
             "M117 Resetting EEPROM...",
-            "M502 ; Load factory defaults from firmware",
-            "M500 ; Save clean defaults to EEPROM",
-            "M503 ; Report active settings over serial",
-            "M117 EEPROM Reset OK",
+            "M502 ; Load factory defaults from firmware (X=48.0 Hz, Y=39.0 Hz)",
+            "M493 S1 ; Enable Fixed-Time Motion (POLY5 trajectory)",
+            "M493 X C1 A48.0 I0.1 ; Set X-axis ZV input shaper to 48.0 Hz (damping 0.1)",
+            "M493 Y C1 A39.0 I0.1 ; Set Y-axis ZV input shaper to 39.0 Hz (damping 0.1)",
+            "M500 ; Save all calibrated settings to EEPROM",
+            "M503 ; Report active settings over serial for verification",
+            "M117 EEPROM + FTM OK",
             "M300 S1000 P200 ; Confirmation beep",
             "",
         ]

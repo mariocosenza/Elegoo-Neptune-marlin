@@ -1219,8 +1219,8 @@
   #define FTM_SHAPER_MZV
 
   #define FTM_DEFAULT_SHAPER_X      ftMotionShaper_ZV // Default shaper mode on X axis (NONE, ZV, ZVD, ZVDD, ZVDDD, EI, 2HEI, 3HEI, MZV)
-  #if NEPTUNE_3_PRO    // Values averaged from https://www.reddit.com/r/ElegooNeptune3/comments/1d87n5m/new_firmware_marlin_2123_for_neptune_3_proplusmax/
-    #define FTM_SHAPING_DEFAULT_FREQ_X   48.485f    // (Hz) Default peak frequency used by input shapers
+  #if NEPTUNE_3_PRO    // Calibrated resonance frequencies for this Elegoo Neptune 3 Pro (X=48.0 Hz, Y=39.0 Hz)
+    #define FTM_SHAPING_DEFAULT_FREQ_X   48.0f    // (Hz) Default peak frequency used by input shapers
   #elif NEPTUNE_3_PLUS
     #define FTM_SHAPING_DEFAULT_FREQ_X   36.0f    // (Hz) Default peak frequency used by input shapers
   #elif NEPTUNE_3_MAX
@@ -1232,8 +1232,8 @@
   #define FTM_SHAPING_V_TOL_X           0.05f   // Vibration tolerance used by EI input shapers for X axis
 
   #define FTM_DEFAULT_SHAPER_Y      ftMotionShaper_ZV // Default shaper mode on Y axis
-  #if NEPTUNE_3_PRO    // Values averaged from https://www.reddit.com/r/ElegooNeptune3/comments/1d87n5m/new_firmware_marlin_2123_for_neptune_3_proplusmax/
-    #define FTM_SHAPING_DEFAULT_FREQ_Y   51.82f    // (Hz) Default peak frequency used by input shapers
+  #if NEPTUNE_3_PRO    // Calibrated resonance frequencies for this Elegoo Neptune 3 Pro (X=48.0 Hz, Y=39.0 Hz)
+    #define FTM_SHAPING_DEFAULT_FREQ_Y   39.0f    // (Hz) Default peak frequency used by input shapers
   #elif NEPTUNE_3_PLUS
     #define FTM_SHAPING_DEFAULT_FREQ_Y   29.5f    // (Hz) Default peak frequency used by input shapers
   #elif NEPTUNE_3_MAX
@@ -1343,9 +1343,9 @@
 //#define INPUT_SHAPING_Z
 #if ANY(INPUT_SHAPING_X, INPUT_SHAPING_Y, INPUT_SHAPING_Z)
   #if ENABLED(INPUT_SHAPING_X)
-    #if NEPTUNE_3_PRO  // Values averaged from https://www.reddit.com/r/ElegooNeptune3/comments/1d87n5m/new_firmware_marlin_2123_for_neptune_3_proplusmax/
-      #define SHAPING_FREQ_X  48.485      // (Hz) The default dominant resonant frequency on the X axis.
-      #define SHAPING_ZETA_X  0.15f       // Damping ratio of the X axis (range: 0.0 = no damping to 1.0 = critical damping).
+    #if NEPTUNE_3_PRO  // Calibrated resonance frequency for this Elegoo Neptune 3 Pro
+      #define SHAPING_FREQ_X  48.0        // (Hz) The default dominant resonant frequency on the X axis.
+      #define SHAPING_ZETA_X  0.1f        // Damping ratio of the X axis (range: 0.0 = no damping to 1.0 = critical damping).
     #elif NEPTUNE_3_PLUS  // Calibration from vehystrix
       #define SHAPING_FREQ_X  36          // (Hz) The default dominant resonant frequency on the X axis.
       #define SHAPING_ZETA_X  0.15f       // Damping ratio of the X axis (range: 0.0 = no damping to 1.0 = critical damping).
@@ -1358,9 +1358,9 @@
     #endif
   #endif
   #if ENABLED(INPUT_SHAPING_Y)
-    #if NEPTUNE_3_PRO  // Values averaged from https://www.reddit.com/r/ElegooNeptune3/comments/1d87n5m/new_firmware_marlin_2123_for_neptune_3_proplusmax/
-      #define SHAPING_FREQ_Y  51.82       // (Hz) The default dominant resonant frequency on the Y axis.
-      #define SHAPING_ZETA_Y  0.15f       // Damping ratio of the Y axis (range: 0.0 = no damping to 1.0 = critical damping).
+    #if NEPTUNE_3_PRO  // Calibrated resonance frequency for this Elegoo Neptune 3 Pro
+      #define SHAPING_FREQ_Y  39.0        // (Hz) The default dominant resonant frequency on the Y axis.
+      #define SHAPING_ZETA_Y  0.1f        // Damping ratio of the Y axis (range: 0.0 = no damping to 1.0 = critical damping).
     #elif NEPTUNE_3_PLUS  // Calibration from vehystrix
       #define SHAPING_FREQ_Y  29.5       // (Hz) The default dominant resonant frequency on the Y axis.
       #define SHAPING_ZETA_Y  0.1f       // Damping ratio of the Y axis (range: 0.0 = no damping to 1.0 = critical damping).
