@@ -1,0 +1,90 @@
+name: Build Neptune 3 Pro
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build MKS_E3_V2 firmware
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: ${{ runner.os }}-platformio-${{ hashFiles('platformio.ini', 'ini/*.ini', 'Marlin/config.ini', 'Marlin/Configuration*.h') }}
+          restore-keys: |
+            ${{ runner.os }}-platformio-
+
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade platformio
+
+      - name: Build firmware
+        run: platformio run -e MKS_E3_V2
+
+      - name: Check firmware size (224 KiB Flash limit)
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import sys
+
+          firmware = Path(".pio/build/MKS_E3_V2/ZNP_ROBIN_NANO.bin")
+          limit = 224 * 1024
+
+          if not firmware.is_file():
+              sys.exit(f"Firmware binary not found: {firmware}")
+
+          size = firmware.stat().st_size
+          usage = size / limit * 100
+          print(f"Firmware: {size} bytes ({size / 1024:.2f} KiB / 224 KiB, {usage:.2f}%)")
+
+          if size > limit:
+              sys.exit(f"Firmware exceeds the 224 KiB limit by {size - limit} bytes")
+          PY
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZNP_ROBIN_NANO
+          path: .pio/build/MKS_E3_V2/ZNP_ROBIN_NANO.bin
+          if-no-files-found: error
+
+  release:
+    name: Publish tagged firmware release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download firmware artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ZNP_ROBIN_NANO
+          path: dist
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/ZNP_ROBIN_NANO.bin
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

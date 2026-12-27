@@ -77,8 +77,8 @@
     #define NO_AUTO_ASSIGN_WARNING  // suppress warning for auto-assigning LCD serial port
     
     #if NONE(NEPTUNE_3_PRO, NEPTUNE_3_PLUS, NEPTUNE_3_MAX)
-      //#define NEPTUNE_3_PRO      1
-      #define NEPTUNE_3_PLUS   1
+      #define NEPTUNE_3_PRO   1
+      //#define NEPTUNE_3_PLUS   1
       //#define NEPTUNE_3_MAX    1
     #endif
   #endif
@@ -1859,8 +1859,8 @@
  * A total of 2 does fast/slow probes with a weighted average.
  * A total of 3 or more adds more slow probes, taking the average.
  */
-#define MULTIPLE_PROBING 2
-//#define EXTRA_PROBING    1
+#define MULTIPLE_PROBING 3
+#define EXTRA_PROBING    1
 
 /**
  * Z probes require clearance when deploying, stowing, and moving between
@@ -2367,7 +2367,7 @@
 
   // Set the number of grid points per dimension.
   #if NEPTUNE_3_PRO
-    #define GRID_MAX_POINTS_X 6
+    #define GRID_MAX_POINTS_X 7
     #define GRID_MAX_POINTS_Y GRID_MAX_POINTS_X
   #elif NEPTUNE_3_PLUS
     #define GRID_MAX_POINTS_X 7
