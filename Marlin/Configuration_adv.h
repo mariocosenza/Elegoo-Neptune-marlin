@@ -685,7 +685,7 @@
  *   PWM on pin OC2A. Only use this option if you don't need PWM on 0C2A. (Check your schematic.)
  *   USE_OCR2A_AS_TOP sacrifices duty cycle control resolution to achieve this broader range of frequencies.
  */
-//#define FAST_PWM_FAN    // Increase the fan PWM frequency. Removes the PWM noise but increases heating in the FET/Arduino
+#define FAST_PWM_FAN    // Increase the fan PWM frequency (TIM3_CH2 on PA7, separate from STEP/TEMP timers)
 #if ENABLED(FAST_PWM_FAN)
   //#define FAST_PWM_FAN_FREQUENCY 31400  // Define here to override the defaults below
   //#define USE_OCR2A_AS_TOP
@@ -729,7 +729,7 @@
 #define CHAMBER_AUTO_FAN_PIN -1
 #define COOLER_AUTO_FAN_PIN -1
 
-#define EXTRUDER_AUTO_FAN_TEMPERATURE 50
+#define EXTRUDER_AUTO_FAN_TEMPERATURE 40
 #define EXTRUDER_AUTO_FAN_SPEED 255   // 255 == full speed
 #define CHAMBER_AUTO_FAN_TEMPERATURE 30
 #define CHAMBER_AUTO_FAN_SPEED 255
@@ -1219,8 +1219,8 @@
   #define FTM_SHAPER_MZV
 
   #define FTM_DEFAULT_SHAPER_X      ftMotionShaper_ZV // Default shaper mode on X axis (NONE, ZV, ZVD, ZVDD, ZVDDD, EI, 2HEI, 3HEI, MZV)
-  #if NEPTUNE_3_PRO    // Values averaged from https://www.reddit.com/r/ElegooNeptune3/comments/1d87n5m/new_firmware_marlin_2123_for_neptune_3_proplusmax/
-    #define FTM_SHAPING_DEFAULT_FREQ_X   48.485f    // (Hz) Default peak frequency used by input shapers
+  #if NEPTUNE_3_PRO    // Calibrated resonance frequencies for this Elegoo Neptune 3 Pro (X=48.0 Hz, Y=39.0 Hz)
+    #define FTM_SHAPING_DEFAULT_FREQ_X   48.0f    // (Hz) Default peak frequency used by input shapers
   #elif NEPTUNE_3_PLUS
     #define FTM_SHAPING_DEFAULT_FREQ_X   36.0f    // (Hz) Default peak frequency used by input shapers
   #elif NEPTUNE_3_MAX
@@ -1232,8 +1232,8 @@
   #define FTM_SHAPING_V_TOL_X           0.05f   // Vibration tolerance used by EI input shapers for X axis
 
   #define FTM_DEFAULT_SHAPER_Y      ftMotionShaper_ZV // Default shaper mode on Y axis
-  #if NEPTUNE_3_PRO    // Values averaged from https://www.reddit.com/r/ElegooNeptune3/comments/1d87n5m/new_firmware_marlin_2123_for_neptune_3_proplusmax/
-    #define FTM_SHAPING_DEFAULT_FREQ_Y   51.82f    // (Hz) Default peak frequency used by input shapers
+  #if NEPTUNE_3_PRO    // Calibrated resonance frequencies for this Elegoo Neptune 3 Pro (X=48.0 Hz, Y=39.0 Hz)
+    #define FTM_SHAPING_DEFAULT_FREQ_Y   39.0f    // (Hz) Default peak frequency used by input shapers
   #elif NEPTUNE_3_PLUS
     #define FTM_SHAPING_DEFAULT_FREQ_Y   29.5f    // (Hz) Default peak frequency used by input shapers
   #elif NEPTUNE_3_MAX
@@ -1343,9 +1343,9 @@
 //#define INPUT_SHAPING_Z
 #if ANY(INPUT_SHAPING_X, INPUT_SHAPING_Y, INPUT_SHAPING_Z)
   #if ENABLED(INPUT_SHAPING_X)
-    #if NEPTUNE_3_PRO  // Values averaged from https://www.reddit.com/r/ElegooNeptune3/comments/1d87n5m/new_firmware_marlin_2123_for_neptune_3_proplusmax/
-      #define SHAPING_FREQ_X  48.485      // (Hz) The default dominant resonant frequency on the X axis.
-      #define SHAPING_ZETA_X  0.15f       // Damping ratio of the X axis (range: 0.0 = no damping to 1.0 = critical damping).
+    #if NEPTUNE_3_PRO  // Calibrated resonance frequency for this Elegoo Neptune 3 Pro
+      #define SHAPING_FREQ_X  48.0        // (Hz) The default dominant resonant frequency on the X axis.
+      #define SHAPING_ZETA_X  0.1f        // Damping ratio of the X axis (range: 0.0 = no damping to 1.0 = critical damping).
     #elif NEPTUNE_3_PLUS  // Calibration from vehystrix
       #define SHAPING_FREQ_X  36          // (Hz) The default dominant resonant frequency on the X axis.
       #define SHAPING_ZETA_X  0.15f       // Damping ratio of the X axis (range: 0.0 = no damping to 1.0 = critical damping).
@@ -1358,9 +1358,9 @@
     #endif
   #endif
   #if ENABLED(INPUT_SHAPING_Y)
-    #if NEPTUNE_3_PRO  // Values averaged from https://www.reddit.com/r/ElegooNeptune3/comments/1d87n5m/new_firmware_marlin_2123_for_neptune_3_proplusmax/
-      #define SHAPING_FREQ_Y  51.82       // (Hz) The default dominant resonant frequency on the Y axis.
-      #define SHAPING_ZETA_Y  0.15f       // Damping ratio of the Y axis (range: 0.0 = no damping to 1.0 = critical damping).
+    #if NEPTUNE_3_PRO  // Calibrated resonance frequency for this Elegoo Neptune 3 Pro
+      #define SHAPING_FREQ_Y  39.0        // (Hz) The default dominant resonant frequency on the Y axis.
+      #define SHAPING_ZETA_Y  0.1f        // Damping ratio of the Y axis (range: 0.0 = no damping to 1.0 = critical damping).
     #elif NEPTUNE_3_PLUS  // Calibration from vehystrix
       #define SHAPING_FREQ_Y  29.5       // (Hz) The default dominant resonant frequency on the Y axis.
       #define SHAPING_ZETA_Y  0.1f       // Damping ratio of the Y axis (range: 0.0 = no damping to 1.0 = critical damping).
@@ -1562,6 +1562,12 @@
  * lowest stepping frequencies.
  */
 #define ADAPTIVE_STEP_SMOOTHING
+
+// Marlin 2.1.x replacement for SQUARE_WAVE_STEPPING (halves step ISR load on supported TMC axes;
+// hardware-safe on standalone drivers via AXIS_HAS_DEDGE gating).
+#ifndef EDGE_STEPPING
+  #define EDGE_STEPPING
+#endif
 
 /**
  * Custom Microstepping
@@ -2541,9 +2547,9 @@
 
 #if ANY(LIN_ADVANCE, FT_MOTION)
   #if ENABLED(DISTINCT_E_FACTORS)
-    #define ADVANCE_K { 0.22 }    // (mm) Compression length per 1mm/s extruder speed, per extruder. Override with 'M900 T<tool> K<mm>'.
+    #define ADVANCE_K { 0.075 }   // (mm) Compression length per 1mm/s extruder speed, per extruder. Override with 'M900 T<tool> K<mm>'.
   #else
-    #define ADVANCE_K 0.08        // (mm) Compression length for all extruders. Override with 'M900 K<mm>'.
+    #define ADVANCE_K 0.075       // (mm) Compression length for all extruders (calibrated Direct Drive). Override with 'M900 K<mm>'.
   #endif
   //#define ADVANCE_K_EXTRA       // Add a second linear advance constant, configurable with 'M900 L'.
 #endif
@@ -2552,7 +2558,7 @@
   //#define LA_DEBUG              // Print debug information to serial during operation. Disable for production use.
   //#define EXPERIMENTAL_I2S_LA   // Allow I2S_STEPPER_STREAM to be used with LA. Performance degrades as the LA step rate reaches ~20kHz.
 
-  //#define SMOOTH_LIN_ADVANCE    // Remove limits on acceleration by gradual increase of nozzle pressure
+  #define SMOOTH_LIN_ADVANCE    // Remove limits on acceleration by gradual increase of nozzle pressure
   #if ENABLED(SMOOTH_LIN_ADVANCE)
     /**
      * ADVANCE_TAU is also the time ahead that the smoother needs to look
@@ -2791,7 +2797,7 @@
 // @section motion
 
 // Moves (or segments) with fewer steps than this will be joined with the next move
-#define MIN_STEPS_PER_SEGMENT 6
+#define MIN_STEPS_PER_SEGMENT 8
 
 /**
  * Minimum delay before and after setting the stepper DIR (in ns)
@@ -4204,8 +4210,8 @@
  */
 #define CAPABILITIES_REPORT
 #if ENABLED(CAPABILITIES_REPORT)
-  // Include capabilities in M115 output
-  #define EXTENDED_CAPABILITIES_REPORT
+  // Include capabilities in M115 output (disabled to preserve >= 4% Flash headroom)
+  //#define EXTENDED_CAPABILITIES_REPORT
   #if ENABLED(EXTENDED_CAPABILITIES_REPORT)
     //#define M115_GEOMETRY_REPORT
   #endif

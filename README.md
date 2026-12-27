@@ -1,82 +1,74 @@
-# Elegoo Neptune 3 Pro — Marlin 2.1.x Stable Fork
+# Elegoo Neptune 3 Pro — High-Efficiency Marlin 2.1.x Stable Fork
 
-Dedicated, ready-to-flash Marlin 2.1.x firmware for the **Elegoo Neptune 3 Pro** (`ZNP Robin Nano DW` / `STM32F401RC` board, 224 KiB usable Flash post-bootloader + 4 KB external I2C EEPROM), forked from `vehystrix/Elegoo-Neptune-marlin` (`Neptune3P`).
+Dedicated, high-efficiency Marlin 2.1.x firmware for the **Elegoo Neptune 3 Pro** (`ZNP Robin Nano DW` / `STM32F401RC` @ 84 MHz, 224 KiB usable Flash post-bootloader, 64 KiB SRAM, 4 KB external I2C EEPROM), forked from `vehystrix/Elegoo-Neptune-marlin` (`Neptune3P`).
 
-### Key Features of This Build
-- **Sole Default `NEPTUNE_3_PRO` Profile** (`Marlin/Configuration.h`): `235 × 232 mm` bed, `380` E-steps, builds directly with `pio run -e MKS_E3_V2` without any external `-D` flags.
-- **Internal 7×7 (49-Point) ABL Mesh with Native Stock 6×6 Display Mapping (No Screen Flash Required):**
-  - Marlin's bilinear bed leveling engine probes and applies all **49 real points (7×7)** for high-precision Z compensation across the entire PEI bed.
-  - The display driver (`Marlin/src/lcd/extui/dgus/elegoo/DGUSDisplayDef.cpp` and `G29.cpp`) safely downsamples the 49 points onto the **36 slots (`0..35`)** of the stock TJC/DWIN touchscreen (representative indices `[0, 1, 2, 4, 5, 6]`), preventing any out-of-bounds VP or widget writes without needing to flash the screen firmware.
-- **Automatic Verified EEPROM Save After ABL:** upon completing `G29` from the touchscreen (`RTS_AutoBedLevelPage()`), the firmware validates the mesh (`leveling_is_valid()`), refreshes the 36 display values, and automatically calls `settings.save()`, checking its boolean return value with serial feedback (`echo:EEPROM save OK` / `Error:EEPROM save FAILED`) and a TJC error popup (`err_sdwrite`) on failure. The same verification protects Z-Offset saves.
-- **Zero CPU Stutters (`POWER_LOSS_RECOVERY` Disabled + Optimized DWIN Serial & Buffers):**
-  - **`POWER_LOSS_RECOVERY` intentionally disabled** (`Marlin/Configuration_adv.h`): eliminates periodic microSD writes and SPI bus interrupts during fast moves, removing micro-pauses and perimeter blobs while freeing ~6 KB of Flash.
-  - **DWIN Serial Optimization (`115200` bps):** periodic screen telemetry (`EachMomentUpdate()`) is briefly deferred whenever the motion planner buffer drops below 50% during dense print bursts, ensuring the display never starves `planner.buffer_line()`.
-  - **Balanced Motion & Buffers:** `ARC_SUPPORT` (`G2`/`G3`, `0.5–1.0 mm`), `FT_MOTION` (`POLY5`), `LIN_ADVANCE`, `BLOCK_BUFFER_SIZE 32`, `BUFSIZE 16`, `TX_BUFFER_SIZE 32`, `RX_BUFFER_SIZE 128`, and `SD_CHECK_AND_RETRY`.
-- **Safety, Usability & Host Compatibility:** `BABYSTEPPING` + `BABYSTEP_ZPROBE_OFFSET` + `BABYSTEP_ALWAYS_AVAILABLE` (live Z-Offset synced directly with `M851 Z`), `PARK_HEAD_ON_PAUSE` (`X10 Y10 Z+15 mm`), Direct Drive filament change lengths (`70 mm`), `PIDTEMPBED`, `HOST_ACTION_COMMANDS` + `HOST_PROMPT_SUPPORT` (OctoPrint / Octo4a / Mainsail / Pronterface), and consistent hot-bed ABL preheat (`60 °C` bed / `140 °C` nozzle).
-- **Verified Memory Footprint (`MKS_E3_V2` / `STM32F401RC`):** **RAM `41.1%`** (26,940 / 65,536 bytes, limit `≤ 85%`) and **Flash `93.1%`** (213,560 / 229,376 bytes; `.bin` `214,064` bytes, over 15 KiB free, limit `≤ 97%`).
-- **Automated CI/CD & Verification Suite** (`.github/workflows/build-neptune-3-pro.yml` + `tests/fluidity_stress_test.py`): compiles with PlatformIO, validates configuration and memory limits, and publishes the **`Neptune-3-Pro-Firmware`** artifact containing the binary plus 3 calibration & stress-test G-code files.
+### Architecture & Active Physical Models
+- **Sole Default `NEPTUNE_3_PRO` Profile & English-Only UI (`LCD_LANGUAGE en`):**
+  - `235 × 232 mm` bed, `380` default E-steps, builds cleanly with `pio run -e MKS_E3_V2` without external `-D` flags.
+  - Secondary UI languages removed (`LCD_LANGUAGE_2..5` disabled, `SelectLanguageKey` locked to English) and non-essential serial capability dumps disabled (`EXTENDED_CAPABILITIES_REPORT`, `M115_GEOMETRY_REPORT`, `AUTO_REPORT_SD_STATUS`) to maintain **>7% free Flash headroom**, while keeping **`M503`** enabled for EEPROM backup/verification.
+- **Advanced Motion & Extrusion Physics (Slicer-Managed Retraction — `FWRETRACT` Disabled):**
+  - **Factory-Calibrated `FT_MOTION` (`POLY5`) & Input Shaping:** ships pre-calibrated specifically for this Neptune 3 Pro with **`X = 48.0 Hz`**, **`Y = 39.0 Hz`**, and **`0.1` damping ratio** (`FTM_SHAPING_DEFAULT_FREQ_X/Y` and `SHAPING_FREQ_X/Y` baked into firmware defaults — zero manual frequency entry needed after `M502`).
+  - **`SMOOTH_LIN_ADVANCE` + `LIN_ADVANCE` (`ADVANCE_K = 0.075`, `ADVANCE_TAU = 0.02`, `1000 Hz`):** calibrated Direct Drive K-factor (`0.075`) baked in as default, paired with a software low-pass pressure filter eliminating extrusion acceleration spikes on the Direct Drive gears in synergy with **`FT_MOTION` (`POLY5`)**.
+  - **`ADAPTIVE_STEP_SMOOTHING` + `EDGE_STEPPING`** *(Marlin 2.1.x successor to `SQUARE_WAVE_STEPPING`, safely gated via `AXIS_HAS_DEDGE`)* for ultra-smooth low-speed micro-stepping and reduced step ISR overhead.
+  - **`ARC_SUPPORT` (`G2`/`G3`, `0.5–1.0 mm`) + `SLOWDOWN` + `MIN_STEPS_PER_SEGMENT 8` + `BLOCK_BUFFER_SIZE 32`:** eliminates planner micro-stalls on high-speed arcs and Gyroid infill.
+  - **`FAST_PWM_FAN` (`TIM3_CH2` / `PA7` @ `1000 Hz`):** conflict-free hardware PWM (separate from `STEP_TIMER TIM9` and `TEMP_TIMER TIM10`) for smoother, quieter part-cooling fan control.
+- **Thermal Control & Heat-Creep Prevention:**
+  - **`MPCTEMP` (Model Predictive Control)** on the hotend (`MPC_HEATER_POWER { 40.0f }`, `MPC_INCLUDE_FAN`, `MPC_AUTOTUNE`, `MPC_EDIT_MENU`) + **`PIDTEMPBED`** on the heated bed.
+  - **`EXTRUDER_AUTO_FAN_TEMPERATURE 40 °C`** to trigger the heatsink fan earlier and prevent PTFE heat creep.
+- **High-Precision 7×7 ABL (49 Points) + Stock 6×6 Display + Zero SD Stutter:**
+  - **`GRID_MAX_POINTS_X/Y = 7`** (49 real bilinear mesh points) with **`MULTIPLE_PROBING = 3`** (`Z_CLEARANCE_BETWEEN_PROBES 3.0 mm`, `Z_CLEARANCE_MULTI_PROBE 1.5 mm`) and hot-bed ABL preheat (`60 °C` bed / `140 °C` nozzle).
+  - Safe 7×7 → 6×6 downsampling (`[0, 1, 2, 4, 5, 6]`) strictly bounded to the 36 VP/TJC slots (`0..35`) of the stock touchscreen (**no screen firmware flash required**), plus automatic verified EEPROM persistence (`settings.save()`) with serial + TJC error feedback.
+  - **`POWER_LOSS_RECOVERY` disabled** + **`SD_CHECK_AND_RETRY` enabled** + planner-priority DWIN telemetry deferral (`115200` bps) for zero SD SPI stutters and zero perimeter blobs.
+- **Safety, Live Z-Offset & Host Integration:** `BABYSTEPPING` + `BABYSTEP_ZPROBE_OFFSET` + `BABYSTEP_ALWAYS_AVAILABLE` (live sync with `M851 Z`), `PARK_HEAD_ON_PAUSE` (`X10 Y10 Z+15 mm`, Direct Drive `70 mm` unload/load), `HOST_ACTION_COMMANDS` + `HOST_PROMPT_SUPPORT`.
+- **Verified Memory Footprint (`MKS_E3_V2` / `STM32F401RC`):**
+  - **Flash (ELF):** **`92.3%`** (`211,624 / 229,376` bytes; `.bin` `212,128` bytes = **`92.48%`**, `17,248` bytes free — limit `≤ 96%`)
+  - **RAM:** **`42.8%`** (`28,064 / 65,536` bytes — limit `≤ 85%`)
 
 ---
 
 ## 1. Download & Flash via microSD
 
 1. **Download the `Neptune-3-Pro-Firmware` bundle:**
-   - Open **Actions → Build Elegoo Neptune 3 Pro Firmware**, select the latest successful run, and download the **`Neptune-3-Pro-Firmware`** ZIP artifact.
-   - The ZIP archive contains:
-     - `ZNP_ROBIN_NANO.bin` (printer firmware)
-     - `01_reset_eeprom.gcode`
-     - `02_pid_autotune_60_210.gcode`
-     - `03_fluidity_arc_infill_stress_test.gcode`
-   - To compile locally: `pio run -e MKS_E3_V2` (binary output at `.pio/build/MKS_E3_V2/ZNP_ROBIN_NANO.bin`).
+   - Open **Actions → Build Elegoo Neptune 3 Pro Firmware**, select the latest successful run, and download the **`Neptune-3-Pro-Firmware`** ZIP artifact containing `ZNP_ROBIN_NANO.bin` and the 5 calibration `.gcode` files.
+   - To compile locally: `pio run -e MKS_E3_V2` (output at `.pio/build/MKS_E3_V2/ZNP_ROBIN_NANO.bin`).
 2. **Prepare the microSD card:**
-   - Format a microSD card (≤ 32 GB) as **FAT32** with a **4096-byte** allocation unit size.
-   - Copy `ZNP_ROBIN_NANO.bin` to the **root directory** of the microSD card (alongside the three utility `.gcode` files).
-3. **Flash the firmware:**
-   - Power off the printer, insert the microSD card into the mainboard slot, and power on.
-   - Wait for the update to complete (~15–30 s), then **delete `ZNP_ROBIN_NANO.bin`** from the microSD card to prevent unintended reflashing on subsequent reboots.
-
-> **Note (`EEPROM_INIT_NOW`):** On the first boot after flashing a new build, the EEPROM is re-initialized to firmware defaults. Always complete Sections 2 and 3 before starting your first print.
+   - Format a microSD card (≤ 32 GB) as **FAT32** (`4096`-byte allocation unit).
+   - Copy `ZNP_ROBIN_NANO.bin` and the five `.gcode` calibration files to the **root directory** of the microSD card.
+3. **Flash the printer:**
+   - Power off the printer, insert the microSD card into the mainboard slot, power on, and wait ~15–30 s for completion.
+   - **Delete `ZNP_ROBIN_NANO.bin`** from the microSD card afterward to prevent accidental reflashing.
 
 ---
 
-## 2. Mandatory Procedure: Hot-Bed Leveling (60 °C) & Z-Offset Saving
+## 2. 5-Step Calibration & Verification Guide (Included `.gcode` Bundle)
 
-1. **Preheat & Clean:**
-   - Preheat the bed to **60 °C** (the nozzle is automatically managed at **140 °C** by `PREHEAT_BEFORE_LEVELING`, preventing oozing onto the PEI sheet).
-   - Wait **5–10 minutes** for thermal soak and wipe any filament residue off the nozzle tip.
-2. **Run Auto Bed Leveling (7×7 ABL — 49 Points):**
-   - From the touchscreen, open **Level** and start `G29`. The printer will probe all **49 points (7×7)** while displaying live progress and representative values on the stock 6×6 screen grid.
-   - Upon completion of `G29`, the full 7×7 mesh is **automatically saved and verified in EEPROM**.
-3. **Calibrate & Save Z-Offset:**
-   - After probing finishes, the nozzle moves to bed center (`Z = 0.1 mm`): adjust the Z-Offset using an A4 sheet of paper (`0.01 mm` / `0.1 mm` steps) and tap **Back / Save** to store it in EEPROM.
-   - You can also fine-tune the Z-Offset live during the first layer via `BABYSTEP_ZPROBE_OFFSET`: every micro-adjustment updates `M851 Z` directly, ready to save.
+Run the 5 `.gcode` files extracted from **`Neptune-3-Pro-Firmware`** in order after flashing:
 
----
-
-## 3. Quick Guide to the 3 Included `.gcode` Files
-
-Copy the three files extracted from the **`Neptune-3-Pro-Firmware`** artifact to your microSD card and print them in order:
-
-1. **`01_reset_eeprom.gcode`** — *Run once right after flashing:*
-   - Runs `M502` → `M500` → `M503` to cleanly initialize the EEPROM and confirms with a beep.
-2. **`02_pid_autotune_60_210.gcode`** — *Full PID calibration (PLA):*
-   - Centers the nozzle at `Z = 15 mm`, turns the part-cooling fan to 100%, runs `M303 E0 S210 C8 U1` (hotend 210 °C), turns the fan off, runs `M303 E-1 S60 C8 U1` (bed 60 °C), and saves automatically to EEPROM with `M500`.
-3. **`03_fluidity_arc_infill_stress_test.gcode`** — *Real-world fluidity & mesh stress test (PLA, 210 °C / 60 °C, `235 × 232 mm`):*
-   - **Stage 1 (7×7 First-Layer Grid):** `225 × 225 mm` calibration grid to verify uniform first-layer adhesion left-to-right across the new 7×7 mesh.
-   - **Stage 2 (High-Speed `G2`/`G3` Arcs):** concentric CW/CCW circles at `60 → 120 → 180 mm/s` to verify smooth motion with zero stutters or skipped curves.
-   - **Stage 3 (Fast Gyroid Infill):** two high-speed Gyroid layers stressing `FT_MOTION POLY5`, `LIN_ADVANCE`, and `BLOCK_BUFFER_SIZE 32` together.
+1. **`01_reset_eeprom.gcode` — EEPROM Initialization & Calibrated FTMotion / LA Activation:**
+   - Runs `M502` (loads factory defaults with calibrated `X = 48.0 Hz`, `Y = 39.0 Hz`, `K = 0.075`), enables **`FT_MOTION` (`POLY5`)** with `M493 S1`, explicitly confirms the calibrated ZV shaper frequencies (`M493 X C1 A48.0 I0.1`, `M493 Y C1 A39.0 I0.1`) and Direct Drive Linear Advance (`M900 K0.075`), saves to EEPROM (`M500`), and prints full serial verification (`M503`).
+2. **`02_thermal_autotune_mpc_pid.gcode` — MPC Hotend & PID Bed Autotune:**
+   - Positions the nozzle at bed center (`Z = 1 mm`), sets part cooling to 100% (`M106 S255`), runs **`M306 T`** (MPC hotend model calibration), then turns the fan off and runs **`M303 E-1 S60 C8 U1`** (60 °C bed PID calibration), saving everything with `M500`.
+3. **Mandatory Hot-Bed 7×7 ABL (60 °C / 140 °C) & Z-Offset Save (Touchscreen):**
+   - Preheat the bed to **60 °C** (wait 5–10 min for thermal soak; nozzle is held at **140 °C** by `PREHEAT_BEFORE_LEVELING`), clean the nozzle tip, and start **Level** (`G29`).
+   - All **49 points (7×7, 3 probes per point)** are probed and automatically saved & verified to EEPROM; then tune Z-Offset with paper (`Z = 0.1 mm`) and tap **Back / Save**.
+4. **`03_esteps_100mm_calibration.gcode` — Direct Drive E-Steps (100 mm):**
+   - Mark your filament **120 mm** above the extruder intake before running. The file heats to 210 °C and extrudes 100 mm slowly (`1 mm/s`) for zero slip. Measure the remaining length `R` to the mark, compute `new_E = current_E * 100 / (120 - R)`, and save via `M92 E<new_E>` + `M500`.
+5. **`04_linear_advance_k_pattern.gcode` & `05_fluidity_and_7x7_mesh_test.gcode` — K-Factor & Full Fluidity Stress Test:**
+   - Print **`04_linear_advance_k_pattern.gcode`** (`K = 0.00` to `0.12`, step `0.02`, 20 → 80 → 20 mm/s transitions), pick the most uniform line, and save with `M900 K<best>` + `M500`.
+   - Print **`05_fluidity_and_7x7_mesh_test.gcode`** (PLA 210 °C / 60 °C) to verify left-to-right **7×7 first-layer mesh uniformity** (`225 × 225 mm`), high-speed **`G2`/`G3` arcs** (`60 → 120 → 180 mm/s`), and fast **Gyroid infill** (`FT_MOTION POLY5` + `SMOOTH_LIN_ADVANCE`).
 
 ---
 
-## 4. Recommended OrcaSlicer Settings
+## 3. Recommended OrcaSlicer Settings
 
 | OrcaSlicer Parameter | Recommended Value | Notes |
 | :--- | :--- | :--- |
 | **G-code flavor** | **`Marlin 2`** | Native Marlin 2.1.x dialect |
 | **Printable area** | **`235 × 232 mm`** (Max Z `280 mm`) | Matches Neptune 3 Pro `X_BED_SIZE` / `Y_BED_SIZE` limits |
+| **Retraction** | **Slicer-managed** (`0.8–1.0 mm`, `35–45 mm/s`) | `FWRETRACT` intentionally disabled; keep retraction in OrcaSlicer |
 | **Z-Hop when retracting** | **`0.4 mm`** | Prevents nozzle collisions with infill/prints during travel moves |
-| **Arc fitting (`G2`/`G3`)** | **Supported (`ARC_SUPPORT` ENABLED)** | Native `G2`/`G3` balanced at `0.5–1.0 mm` with `BLOCK_BUFFER_SIZE 32` and PLR disabled |
-| **Start G-code (ABL Mesh)** | `G28` followed by **`M420 S1`** | Explicitly activates the saved 7×7 EEPROM mesh at print start |
+| **Arc fitting (`G2`/`G3`)** | **Supported (`ARC_SUPPORT` ENABLED)** | Balanced `0.5–1.0 mm` segments, `MIN_STEPS_PER_SEGMENT 8`, `BLOCK_BUFFER_SIZE 32`, PLR off |
+| **Start G-code (ABL Mesh)** | `G28` followed by **`M420 S1`** | Explicitly activates the saved 7×7 (49-point) EEPROM mesh at print start |
 
 ---
 

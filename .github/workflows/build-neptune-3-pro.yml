@@ -50,14 +50,16 @@ jobs:
             --bin-path .pio/build/MKS_E3_V2/ZNP_ROBIN_NANO.bin \
             --output-dir build/gcode
 
-      - name: Upload Neptune 3 Pro firmware & G-code utility bundle
+      - name: Upload Neptune 3 Pro firmware & 5-step calibration bundle
         uses: actions/upload-artifact@v4
         with:
           name: Neptune-3-Pro-Firmware
           path: |
             .pio/build/MKS_E3_V2/ZNP_ROBIN_NANO.bin
             build/gcode/01_reset_eeprom.gcode
-            build/gcode/02_pid_autotune_60_210.gcode
-            build/gcode/03_fluidity_arc_infill_stress_test.gcode
+            build/gcode/02_thermal_autotune_mpc_pid.gcode
+            build/gcode/03_esteps_100mm_calibration.gcode
+            build/gcode/04_linear_advance_k_pattern.gcode
+            build/gcode/05_fluidity_and_7x7_mesh_test.gcode
           if-no-files-found: error
           retention-days: 30

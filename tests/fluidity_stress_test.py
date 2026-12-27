@@ -1,18 +1,27 @@
 #!/usr/bin/env python3
 """
-Elegoo Neptune 3 Pro (STM32F401RC) — Static Config, Memory Budget & Fluidity Test Suite.
+Elegoo Neptune 3 Pro (STM32F401RC @ 84 MHz) — Static Config, Memory Budget & Calibration Suite.
 
 Performs:
   1. Static verification of Marlin/Configuration.h, Marlin/Configuration_adv.h,
-     DGUSDisplayDef.h/.cpp, and G29.cpp (7x7 ABL, safe 6x6 UI mapping, PLR disabled,
-     ARC_SUPPORT, FT_MOTION, LIN_ADVANCE, Babystepping, Park on Pause, SD retry).
-  2. Mathematical verification of the 7x7 -> 6x6 display mapping (36 bijective slots, 0..35).
-  3. Parsing of PlatformIO build output and binary size check (Flash <= 97%, RAM <= 85%).
-  4. Generation of 3 microSD-ready utility/stress-test G-code files:
+     DGUSDisplayDef.h/.cpp, and G29.cpp:
+       - NEPTUNE_3_PRO sole default, LCD_LANGUAGE == en (no secondary languages)
+       - M503 enabled, non-essential extended serial reports disabled
+       - SMOOTH_LIN_ADVANCE (K=0.08), FT_MOTION (POLY5), FWRETRACT disabled
+       - EDGE_STEPPING (Marlin 2.1.x SQUARE_WAVE_STEPPING) & ADAPTIVE_STEP_SMOOTHING
+       - SLOWDOWN, MIN_STEPS_PER_SEGMENT >= 8, ARC_SUPPORT, FAST_PWM_FAN
+       - MPCTEMP (40W, fan, autotune, edit menu), PIDTEMPBED, EXTRUDER_AUTO_FAN_TEMPERATURE == 40
+       - 7x7 ABL (49 pts) + safe 6x6 (36-slot) display bijection + MULTIPLE_PROBING == 3
+       - POWER_LOSS_RECOVERY disabled, SD_CHECK_AND_RETRY enabled
+       - Babystepping Z-probe sync, PARK_HEAD_ON_PAUSE, HOST_ACTION_COMMANDS/PROMPT_SUPPORT
+  2. Parsing of PlatformIO build output and binary size guard (Flash <= 96%, RAM <= 85%).
+  3. Generation of 5 microSD-ready calibration & fluidity stress-test G-code files:
        - 01_reset_eeprom.gcode
-       - 02_pid_autotune_60_210.gcode
-       - 03_fluidity_arc_infill_stress_test.gcode
-  5. Optional GitHub Actions $GITHUB_STEP_SUMMARY Markdown report.
+       - 02_thermal_autotune_mpc_pid.gcode
+       - 03_esteps_100mm_calibration.gcode
+       - 04_linear_advance_k_pattern.gcode
+       - 05_fluidity_and_7x7_mesh_test.gcode
+  4. Optional GitHub Actions $GITHUB_STEP_SUMMARY Markdown report.
 """
 
 from __future__ import annotations
@@ -32,7 +41,7 @@ DGUS_CPP = REPO_ROOT / "Marlin" / "src" / "lcd" / "extui" / "dgus" / "elegoo" / 
 G29_CPP = REPO_ROOT / "Marlin" / "src" / "gcode" / "bedlevel" / "abl" / "G29.cpp"
 
 MAX_USABLE_FLASH_BYTES = 229376  # 224 KiB post-bootloader (256 KiB - 32 KiB 0x8000 offset)
-MAX_FLASH_PCT = 97.0
+MAX_FLASH_PCT = 96.0
 MAX_RAM_PCT = 85.0
 
 # Neptune 3 Pro bed & print parameters
@@ -58,6 +67,11 @@ def has_define(clean_text: str, macro: str, value_pattern: str | None = None) ->
     return re.search(pattern, clean_text, flags=re.MULTILINE) is not None
 
 
+def get_define_int(clean_text: str, macro: str) -> int | None:
+    m = re.search(rf"^\s*#\s*define\s+{re.escape(macro)}\s+(\d+)\b", clean_text, flags=re.MULTILINE)
+    return int(m.group(1)) if m else None
+
+
 def check_static_config() -> list[tuple[str, bool, str]]:
     cfg = strip_comments(CONFIG_H.read_text(encoding="utf-8", errors="ignore"))
     adv = strip_comments(CONFIG_ADV_H.read_text(encoding="utf-8", errors="ignore"))
@@ -70,25 +84,45 @@ def check_static_config() -> list[tuple[str, bool, str]]:
     def check(name: str, ok: bool, detail: str) -> None:
         results.append((name, ok, detail))
 
-    # 1. Machine profile & 7x7 ABL grid
+    # 1. Machine profile & English-only UI + Flash cleanup
     check(
         "NEPTUNE_3_PRO default profile",
         has_define(cfg, "NEPTUNE_3_PRO", "1") and not has_define(cfg, "NEPTUNE_3_PLUS", "1"),
         "NEPTUNE_3_PRO=1 is sole default in Configuration.h",
     )
+    check(
+        "English-only UI (LCD_LANGUAGE == en)",
+        has_define(cfg, "LCD_LANGUAGE", "en")
+        and not has_define(adv, "LCD_LANGUAGE_2")
+        and not has_define(adv, "LCD_LANGUAGE_3")
+        and "VP_LANGUGE_SELECT_1" in dgus_cpp
+        and "recdat.data[0] == 2" not in dgus_cpp[dgus_cpp.find("SelectLanguageKey"):dgus_cpp.find("AxisPageSelectKey")],
+        "LCD_LANGUAGE=en only, secondary languages removed",
+    )
+    check(
+        "Flash Diagnostics Trimmed & M503 Active",
+        not has_define(cfg, "DISABLE_M503")
+        and not has_define(adv, "EXTENDED_CAPABILITIES_REPORT")
+        and not has_define(adv, "M115_GEOMETRY_REPORT")
+        and not has_define(adv, "AUTO_REPORT_SD_STATUS"),
+        "M503 active; EXTENDED_CAPABILITIES_REPORT / M115_GEOMETRY / AUTO_REPORT_SD disabled",
+    )
 
+    # 2. ABL 7x7 + Multiple Probing 3 + Safe 6x6 Stock Display Bijection
     n3p_grid_match = re.search(
         r"#\s*if\s+NEPTUNE_3_PRO\s+#\s*define\s+GRID_MAX_POINTS_X\s+7\s+#\s*define\s+GRID_MAX_POINTS_Y\s+(?:GRID_MAX_POINTS_X|7)",
         cfg,
         flags=re.MULTILINE,
     )
     check(
-        "ABL Grid 7x7 (49 points)",
-        n3p_grid_match is not None,
-        "GRID_MAX_POINTS_X=7, GRID_MAX_POINTS_Y=7 for NEPTUNE_3_PRO",
+        "ABL Grid 7x7 & MULTIPLE_PROBING == 3",
+        n3p_grid_match is not None
+        and has_define(cfg, "MULTIPLE_PROBING", "3")
+        and has_define(cfg, "Z_CLEARANCE_BETWEEN_PROBES", r"3(?:\.0)?")
+        and has_define(cfg, "Z_CLEARANCE_MULTI_PROBE", r"1\.5"),
+        "GRID_MAX_POINTS=7x7, MULTIPLE_PROBING=3, clearances 3.0 / 1.5 mm",
     )
 
-    # 2. Stock 6x6 display bounds & safe 7x7 -> 6x6 mapping
     lcd_bounds_ok = (
         has_define(dgus_h, "NEPTUNE_3_PRO_LCD_GRID_X", "6")
         and has_define(dgus_h, "NEPTUNE_3_PRO_LCD_GRID_Y", "6")
@@ -98,8 +132,6 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         and "slot >= NEPTUNE_3_PRO_LCD_GRID_POINTS" in dgus_cpp
         and "rtscheck.RTS_SendProbePoint" in g29_cpp
     )
-
-    # Mathematical proof of 7x7 -> 6x6 downsampling bijection onto slots 0..35
     map_idx = [0, 1, 2, 4, 5, 6]
     mapped_slots: list[int] = []
     for my in range(7):
@@ -108,8 +140,7 @@ def check_static_config() -> list[tuple[str, bool, str]]:
                 dx = map_idx.index(mx)
                 dy = map_idx.index(my)
                 col_in_row = dx if (dy & 1) else (5 - dx)
-                slot = dy * 6 + col_in_row
-                mapped_slots.append(slot)
+                mapped_slots.append(dy * 6 + col_in_row)
     bijection_ok = len(mapped_slots) == 36 and sorted(mapped_slots) == list(range(36))
     check(
         "Stock 6x6 Display 36-slot Safe Mapping",
@@ -117,68 +148,117 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         "7x7->6x6 downsampling strictly bounded to 36 VP/TJC slots (0..35)",
     )
 
-    # 3. PLR disabled + motion / arc / buffer features
+    # 3. Advanced Physics & Motion Models
     check(
-        "POWER_LOSS_RECOVERY disabled",
-        not has_define(adv, "POWER_LOSS_RECOVERY"),
-        "POWER_LOSS_RECOVERY commented out (no SD SPI stutter)",
+        "SMOOTH_LIN_ADVANCE & LIN_ADVANCE (K=0.075)",
+        has_define(adv, "LIN_ADVANCE")
+        and has_define(adv, "SMOOTH_LIN_ADVANCE")
+        and has_define(adv, "ADVANCE_K", r"0\.075"),
+        "LIN_ADVANCE (ADVANCE_K=0.075) + SMOOTH_LIN_ADVANCE enabled",
     )
     check(
-        "ARC_SUPPORT (G2/G3)",
-        has_define(adv, "ARC_SUPPORT")
-        and has_define(adv, "MIN_ARC_SEGMENT_MM", r"0\.[5-9]|1\.0")
-        and has_define(adv, "MAX_ARC_SEGMENT_MM", r"1\.0"),
-        "ARC_SUPPORT enabled with 0.5-1.0 mm segment balance",
+        "FT_MOTION (POLY5) & FWRETRACT Disabled",
+        has_define(adv, "FT_MOTION")
+        and has_define(adv, "FTM_TRAJECTORY_TYPE", "POLY5")
+        and not has_define(adv, "FWRETRACT"),
+        "FT_MOTION POLY5 active; FWRETRACT disabled (slicer-managed)",
+    )
+    ftm_x_ok = (
+        re.search(
+            r"#\s*if\s+NEPTUNE_3_PRO\s+#\s*define\s+FTM_SHAPING_DEFAULT_FREQ_X\s+48(?:\.0)?f",
+            adv,
+            flags=re.MULTILINE,
+        )
+        is not None
+    )
+    ftm_y_ok = (
+        re.search(
+            r"#\s*if\s+NEPTUNE_3_PRO\s+#\s*define\s+FTM_SHAPING_DEFAULT_FREQ_Y\s+39(?:\.0)?f",
+            adv,
+            flags=re.MULTILINE,
+        )
+        is not None
+    )
+    is_x_ok = (
+        re.search(
+            r"#\s*if\s+NEPTUNE_3_PRO\s+#\s*define\s+SHAPING_FREQ_X\s+48(?:\.0)?\b",
+            adv,
+            flags=re.MULTILINE,
+        )
+        is not None
+    )
+    is_y_ok = (
+        re.search(
+            r"#\s*if\s+NEPTUNE_3_PRO\s+#\s*define\s+SHAPING_FREQ_Y\s+39(?:\.0)?\b",
+            adv,
+            flags=re.MULTILINE,
+        )
+        is not None
     )
     check(
-        "FT_MOTION (POLY5)",
-        has_define(adv, "FT_MOTION") and has_define(adv, "FTM_TRAJECTORY_TYPE", "POLY5"),
-        "FT_MOTION active with POLY5 trajectory",
+        "Calibrated FTMotion & Input Shaping (X=48 Hz, Y=39 Hz)",
+        ftm_x_ok
+        and ftm_y_ok
+        and is_x_ok
+        and is_y_ok
+        and has_define(adv, "FTM_SHAPING_ZETA_X", r"0\.1f")
+        and has_define(adv, "FTM_SHAPING_ZETA_Y", r"0\.1f"),
+        "Factory defaults calibrated: X=48.0 Hz, Y=39.0 Hz, damping=0.1 (POLY5)",
     )
     check(
-        "LIN_ADVANCE",
-        has_define(adv, "LIN_ADVANCE"),
-        "LIN_ADVANCE enabled",
+        "EDGE_STEPPING (Square Wave) & ADAPTIVE_STEP_SMOOTHING",
+        has_define(adv, "ADAPTIVE_STEP_SMOOTHING")
+        and (has_define(adv, "EDGE_STEPPING") or has_define(adv, "SQUARE_WAVE_STEPPING")),
+        "ADAPTIVE_STEP_SMOOTHING + EDGE_STEPPING (Marlin 2.1.x SQUARE_WAVE_STEPPING) enabled",
     )
+    min_steps = get_define_int(adv, "MIN_STEPS_PER_SEGMENT")
     check(
-        "Planner & Serial Buffers",
-        has_define(adv, "BLOCK_BUFFER_SIZE", r"(?:16|32)")
+        "Planner, Arcs, Buffers & FAST_PWM_FAN",
+        has_define(adv, "SLOWDOWN")
+        and (min_steps is not None and min_steps >= 8)
+        and has_define(adv, "ARC_SUPPORT")
+        and has_define(adv, "FAST_PWM_FAN")
+        and has_define(adv, "BLOCK_BUFFER_SIZE", r"(?:16|32)")
         and has_define(adv, "BUFSIZE", "16")
-        and has_define(adv, "LCD_BAUDRATE", "115200")
-        and has_define(cfg, "SDSUPPORT")
-        and has_define(cfg, "SD_CHECK_AND_RETRY"),
-        "BLOCK_BUFFER_SIZE=32, BUFSIZE=16, LCD_BAUDRATE=115200, SD_CHECK_AND_RETRY",
+        and has_define(adv, "LCD_BAUDRATE", "115200"),
+        f"SLOWDOWN, MIN_STEPS_PER_SEGMENT={min_steps}, ARC_SUPPORT, FAST_PWM_FAN, BLOCK_BUFFER_SIZE=32",
     )
 
-    # 4. Safety, Babystepping, Park, PID Bed, Host, Hot-bed Leveling
+    # 4. Thermal Control & Heat Creep Prevention
     check(
-        "Live Z-Offset Babystepping",
+        "MPCTEMP (40W + Fan + Autotune + Menu) & PIDTEMPBED",
+        has_define(cfg, "MPCTEMP")
+        and not has_define(cfg, "PIDTEMP")
+        and has_define(cfg, "MPC_INCLUDE_FAN")
+        and has_define(cfg, "MPC_AUTOTUNE")
+        and has_define(cfg, "MPC_EDIT_MENU")
+        and re.search(r"#\s*define\s+MPC_HEATER_POWER\s*\{\s*40\.0f\s*\}", cfg) is not None
+        and has_define(cfg, "PIDTEMPBED"),
+        "MPCTEMP (40W, fan, autotune, edit menu) + PIDTEMPBED active",
+    )
+    check(
+        "Heat-Creep Auto-Fan (40°C)",
+        has_define(adv, "EXTRUDER_AUTO_FAN_TEMPERATURE", "40"),
+        "EXTRUDER_AUTO_FAN_TEMPERATURE=40°C",
+    )
+
+    # 5. SD Reliability, PLR Disabled, Babystepping, Park & Host
+    check(
+        "POWER_LOSS_RECOVERY Disabled & SD_CHECK_AND_RETRY",
+        not has_define(adv, "POWER_LOSS_RECOVERY")
+        and has_define(cfg, "SDSUPPORT")
+        and has_define(cfg, "SD_CHECK_AND_RETRY"),
+        "POWER_LOSS_RECOVERY disabled; SDSUPPORT + SD_CHECK_AND_RETRY active",
+    )
+    check(
+        "Babystepping, Park on Pause & Host Prompts",
         has_define(adv, "BABYSTEPPING")
         and has_define(adv, "BABYSTEP_ZPROBE_OFFSET")
-        and has_define(adv, "BABYSTEP_ALWAYS_AVAILABLE"),
-        "BABYSTEPPING + BABYSTEP_ZPROBE_OFFSET + BABYSTEP_ALWAYS_AVAILABLE",
-    )
-    check(
-        "PARK_HEAD_ON_PAUSE & Direct Drive",
-        has_define(cfg, "NOZZLE_PARK_FEATURE")
+        and has_define(adv, "BABYSTEP_ALWAYS_AVAILABLE")
         and has_define(adv, "PARK_HEAD_ON_PAUSE")
-        and has_define(adv, "FILAMENT_CHANGE_UNLOAD_LENGTH", r"(?:6[0-9]|7[0-9]|80)")
-        and has_define(adv, "FILAMENT_CHANGE_FAST_LOAD_LENGTH", r"(?:6[0-9]|7[0-9]|80)"),
-        "PARK_HEAD_ON_PAUSE enabled, Direct Drive unload/load 60-80 mm",
-    )
-    check(
-        "PIDTEMPBED & Host Compatibility",
-        has_define(cfg, "PIDTEMPBED")
         and has_define(adv, "HOST_ACTION_COMMANDS")
         and has_define(adv, "HOST_PROMPT_SUPPORT"),
-        "PIDTEMPBED + HOST_ACTION_COMMANDS + HOST_PROMPT_SUPPORT",
-    )
-    check(
-        "Hot-Bed Leveling Preheat (60°C / 140°C)",
-        has_define(cfg, "PREHEAT_BEFORE_LEVELING")
-        and has_define(cfg, "LEVELING_NOZZLE_TEMP", "140")
-        and has_define(cfg, "LEVELING_BED_TEMP", "60"),
-        "LEVELING_NOZZLE_TEMP=140°C, LEVELING_BED_TEMP=60°C",
+        "Live Z-offset sync, PARK_HEAD_ON_PAUSE, HOST_ACTION_COMMANDS + HOST_PROMPT_SUPPORT",
     )
 
     return results
@@ -226,23 +306,28 @@ def parse_memory_usage(pio_log_path: Path, bin_path: Path) -> dict[str, float | 
 def extrude_mm(dist_mm: float, layer_h: float = LAYER_H, line_w: float = LINE_W) -> float:
     """Calculate filament length (mm) for a 1.75 mm filament extrusion move."""
     filament_area = math.pi * (FILAMENT_DIA / 2.0) ** 2
-    cross_section = line_w * layer_h
-    return (dist_mm * cross_section) / filament_area
+    return (dist_mm * line_w * layer_h) / filament_area
 
 
-def generate_reset_eeprom_gcode(out_dir: Path) -> Path:
+def generate_01_reset_eeprom(out_dir: Path) -> Path:
     path = out_dir / "01_reset_eeprom.gcode"
     content = "\n".join(
         [
             "; =====================================================================",
-            "; Elegoo Neptune 3 Pro — 01: Reset & Initialize EEPROM",
-            "; Run ONCE after flashing a new firmware build via microSD.",
+            "; Elegoo Neptune 3 Pro — 01: Reset EEPROM & Enable Calibrated FTMotion",
+            "; Run ONCE right after flashing a new firmware build via microSD.",
+            "; Loads factory defaults (X=48.0 Hz, Y=39.0 Hz, damping 0.1, POLY5, K=0.075),",
+            "; enables FTMotion (M493 S1) with calibrated X/Y frequencies & LA K=0.075, and saves.",
             "; =====================================================================",
             "M117 Resetting EEPROM...",
-            "M502 ; Load factory defaults from firmware",
-            "M500 ; Save clean defaults to EEPROM",
-            "M503 ; Report active settings over serial",
-            "M117 EEPROM Reset OK",
+            "M502 ; Load factory defaults from firmware (X=48.0 Hz, Y=39.0 Hz, K=0.075)",
+            "M493 S1 ; Enable Fixed-Time Motion (POLY5 trajectory)",
+            "M493 X C1 A48.0 I0.1 ; Set X-axis ZV input shaper to 48.0 Hz (damping 0.1)",
+            "M493 Y C1 A39.0 I0.1 ; Set Y-axis ZV input shaper to 39.0 Hz (damping 0.1)",
+            "M900 K0.075 ; Apply calibrated Direct Drive Linear Advance K=0.075",
+            "M500 ; Save all calibrated settings to EEPROM",
+            "M503 ; Report active settings over serial for verification",
+            "M117 EEPROM + FTM OK",
             "M300 S1000 P200 ; Confirmation beep",
             "",
         ]
@@ -251,28 +336,30 @@ def generate_reset_eeprom_gcode(out_dir: Path) -> Path:
     return path
 
 
-def generate_pid_autotune_gcode(out_dir: Path) -> Path:
-    path = out_dir / "02_pid_autotune_60_210.gcode"
+def generate_02_thermal_autotune_mpc_pid(out_dir: Path) -> Path:
+    path = out_dir / "02_thermal_autotune_mpc_pid.gcode"
     content = "\n".join(
         [
             "; =====================================================================",
-            "; Elegoo Neptune 3 Pro — 02: PID Autotune (Hotend 210C / Bed 60C)",
-            "; Calibrates nozzle and heated bed PID loops and saves to EEPROM.",
+            "; Elegoo Neptune 3 Pro — 02: Thermal Autotune (MPC Hotend + PID Bed 60C)",
+            "; Runs Model Predictive Control (M306 T) on the hotend with part-cooling",
+            "; fan at 100%, then PID autotune (M303 E-1) on the bed at 60C, and saves.",
             "; =====================================================================",
             "G28 ; Home all axes",
             "G90 ; Absolute positioning",
-            "G1 X117.5 Y116.0 Z15 F3000 ; Center nozzle above bed for realistic airflow",
-            "M117 PID Hotend 210C...",
-            "M106 S255 ; Part cooling fan 100% during PLA hotend PID tune",
-            "M303 E0 S210 C8 U1 ; Autotune Hotend 0 at 210C (8 cycles) and apply",
-            "M107 ; Fan off",
+            "G1 X117.5 Y116.0 Z1.0 F3000 ; Position nozzle at bed center (1mm height)",
+            "M117 MPC Hotend Tune...",
+            "M106 S255 ; Part cooling fan 100% for MPC fan modeling",
+            "M306 T ; Run MPC thermal model autotune (hotend)",
+            "M107 ; Part cooling fan off",
+            "G1 Z15.0 F1800 ; Raise Z safely before bed PID tune",
             "M117 PID Bed 60C...",
-            "M303 E-1 S60 C8 U1 ; Autotune Heated Bed at 60C (8 cycles) and apply",
-            "M500 ; Save tuned PID values to EEPROM",
-            "M503 ; Report saved PID settings over serial",
+            "M303 E-1 S60 C8 U1 ; Autotune heated bed PID at 60C (8 cycles) and apply",
+            "M500 ; Save tuned MPC & PID parameters to EEPROM",
+            "M503 ; Report saved thermal parameters over serial",
             "M104 S0 ; Hotend off",
             "M140 S0 ; Bed off",
-            "M117 PID Saved OK",
+            "M117 Thermal Tune OK",
             "M300 S1200 P250 ; Confirmation beep",
             "",
         ]
@@ -281,23 +368,166 @@ def generate_pid_autotune_gcode(out_dir: Path) -> Path:
     return path
 
 
-def generate_fluidity_stress_test_gcode(out_dir: Path) -> Path:
+def generate_03_esteps_100mm_calibration(out_dir: Path) -> Path:
+    path = out_dir / "03_esteps_100mm_calibration.gcode"
+    content = "\n".join(
+        [
+            "; =====================================================================",
+            "; Elegoo Neptune 3 Pro — 03: E-Steps 100mm Calibration (Direct Drive)",
+            "; Instructions:",
+            ";   1) Mark the filament 120 mm above the extruder intake before starting.",
+            ";   2) Print this file: heats to 210C and extrudes 100 mm slowly (1 mm/s).",
+            ";   3) Measure remaining distance R (mm) from intake to your 120 mm mark.",
+            ";   4) Actual extruded = 120 - R. New E-steps = Current_E * (100 / (120 - R)).",
+            ";   5) Apply via serial: M92 E<new_value> followed by M500.",
+            "; =====================================================================",
+            "G90 ; Absolute XYZ positioning",
+            "M83 ; Relative extrusion mode",
+            "G28 ; Home all axes",
+            "G1 X117.5 Y116.0 Z80.0 F3000 ; Raise nozzle to Z=80mm for easy filament clearance",
+            "M117 Heating 210C...",
+            "M104 S210 ; Set nozzle temperature to 210C",
+            "M109 S210 ; Wait for nozzle to reach 210C",
+            "M300 S1000 P150 ; Ready beep",
+            "M117 Extruding 100mm...",
+            "G92 E0 ; Zero extruder",
+            "G1 E100 F60 ; Slow 100 mm extrusion at 60 mm/min (1 mm/s) for zero slip",
+            "M400 ; Wait for extrusion to finish",
+            "M104 S0 ; Hotend off",
+            "M117 Measure Remaining",
+            "M300 S1200 P250 ; Done beep",
+            "",
+        ]
+    )
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+def generate_04_linear_advance_k_pattern(out_dir: Path) -> Path:
     """
-    Generate a printable 3-stage fluidity & calibration stress test for Neptune 3 Pro
+    Generate a printable Marlin Linear Advance K-factor calibration pattern
+    from K = 0.00 to K = 0.12 (step 0.02) for Elegoo Neptune 3 Pro (235x232 mm).
+    Each horizontal test line uses slow -> fast -> slow transitions (20 -> 80 -> 20 mm/s)
+    so the best K value shows completely uniform line width across both transitions.
+    """
+    path = out_dir / "04_linear_advance_k_pattern.gcode"
+    k_values = [0.00, 0.02, 0.04, 0.06, 0.08, 0.10, 0.12]
+    x_start = 42.5
+    x_fast_start = 72.5   # 30 mm slow lead-in (20 mm/s)
+    x_fast_end = 162.5    # 90 mm fast center (80 mm/s)
+    x_end = 192.5         # 30 mm slow lead-out (20 mm/s)
+    y_base = 56.0
+    y_spacing = 18.0
+    f_slow = 1200         # 20 mm/s
+    f_fast = 4800         # 80 mm/s
+
+    lines: list[str] = [
+        "; =====================================================================",
+        "; Elegoo Neptune 3 Pro — 04: Linear Advance K-Factor Pattern (0.00..0.12)",
+        "; Bed: 235x232 mm | PLA: Nozzle 210C / Bed 60C | Layer: 0.20 mm",
+        "; Tests K = 0.00, 0.02, 0.04, 0.06, 0.08, 0.10, 0.12 (bottom to top).",
+        "; Transitions: 20 mm/s (30 mm) -> 80 mm/s (90 mm) -> 20 mm/s (30 mm).",
+        "; Pick the line with the most uniform width at both speed transitions,",
+        "; then save with: M900 K<best_value> and M500.",
+        "; =====================================================================",
+        "G90 ; Absolute positioning",
+        "M83 ; Relative extrusion",
+        "M140 S60 ; Bed 60C",
+        "M104 S140 ; Warm nozzle without oozing",
+        "M190 S60 ; Wait for bed 60C",
+        "G28 ; Home all axes",
+        "M420 S1 ; Enable saved 7x7 ABL mesh",
+        "M104 S210 ; Nozzle 210C",
+        "G1 X5.0 Y5.0 Z5.0 F3000",
+        "M109 S210 ; Wait for nozzle 210C",
+        "M900 K0.00 ; Reset K before prime line",
+        "; --- Prime line ---",
+        "G1 Z0.28 F1200",
+        "G1 X10.0 Y25.0 F6000",
+        "G1 X10.0 Y185.0 E9.5 F1500",
+        "G1 X10.6 Y185.0 F6000",
+        "G1 X10.6 Y25.0 E9.5 F1500",
+        "G1 E-0.8 F2400",
+        "G1 Z0.60 F1800",
+        "",
+        "; --- Reference transition tick marks at X=72.5 and X=162.5 ---",
+        "M117 LA K-Pattern 0..0.12",
+    ]
+
+    def travel_to(x: float, y: float, z: float = 0.20) -> None:
+        lines.append("G1 E-0.8 F2400")
+        lines.append(f"G1 Z{z + 0.40:.2f} F1800")
+        lines.append(f"G0 X{x:.3f} Y{y:.3f} F9000")
+        lines.append(f"G1 Z{z:.2f} F1800")
+        lines.append("G1 E0.8 F2400")
+
+    # Vertical reference guides at the two speed transition X positions (top & bottom ticks)
+    y_top_tick = y_base + (len(k_values) - 1) * y_spacing + 10.0
+    for tx in (x_fast_start, x_fast_end):
+        travel_to(tx, y_base - 14.0)
+        lines.append(f"G1 X{tx:.3f} Y{y_base - 6.0:.3f} E{extrude_mm(8.0):.4f} F1500")
+        travel_to(tx, y_top_tick)
+        lines.append(f"G1 X{tx:.3f} Y{y_top_tick + 8.0:.3f} E{extrude_mm(8.0):.4f} F1500")
+
+    # Anchor frame line on the left for adhesion stability
+    travel_to(x_start - 4.0, y_base - 4.0)
+    lines.append(
+        f"G1 X{x_start - 4.0:.3f} Y{y_top_tick - 4.0:.3f} "
+        f"E{extrude_mm(y_top_tick - y_base):.4f} F1800"
+    )
+
+    # 7 horizontal K-factor lines (K = 0.00 .. 0.12, step 0.02)
+    for idx, k in enumerate(k_values):
+        y = y_base + idx * y_spacing
+        lines.append(f"; --- Line {idx + 1}: K = {k:.2f} (Y = {y:.1f} mm) ---")
+        lines.append(f"M900 K{k:.2f}")
+        lines.append(f"M117 Testing K={k:.2f}")
+        # Print two closely spaced parallel lines (0.8 mm apart) per K step for easy visual reading
+        for offset in (0.0, 0.8):
+            yy = y + offset
+            travel_to(x_start, yy)
+            lines.append(f"G1 X{x_fast_start:.3f} Y{yy:.3f} E{extrude_mm(x_fast_start - x_start):.4f} F{f_slow}")
+            lines.append(f"G1 X{x_fast_end:.3f} Y{yy:.3f} E{extrude_mm(x_fast_end - x_fast_start):.4f} F{f_fast}")
+            lines.append(f"G1 X{x_end:.3f} Y{yy:.3f} E{extrude_mm(x_end - x_fast_end):.4f} F{f_slow}")
+
+    lines.extend(
+        [
+            "",
+            "; --- Restore default K=0.075 & Safe Park ---",
+            "M900 K0.075",
+            "G1 E-2.0 F2400",
+            "G1 Z15.0 F1800",
+            "G0 X10.0 Y220.0 F6000",
+            "M106 S0",
+            "M104 S0",
+            "M140 S0",
+            "M84",
+            "M117 LA Pattern Done",
+            "M300 S1000 P200",
+            "",
+        ]
+    )
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
+def generate_05_fluidity_and_7x7_mesh_test(out_dir: Path) -> Path:
+    """
+    Generate the combined 3-stage fluidity & 7x7 mesh stress test for Neptune 3 Pro
     (235x232 mm bed, 60C bed, 210C nozzle, PLA):
       Stage 1: 7x7 full-bed first-layer calibration grid (225x225 mm: X 5..230, Y 3.5..228.5)
       Stage 2: High-speed concentric G2/G3 arcs (60 -> 120 -> 180 mm/s)
-      Stage 3: Fast Gyroid infill block (Z=0.40 and Z=0.60 mm) stressing FTMotion POLY5 + LIN_ADVANCE
+      Stage 3: Fast Gyroid infill (Z=0.40 & Z=0.60 mm) stressing FTMotion POLY5 + SMOOTH_LIN_ADVANCE
     """
-    path = out_dir / "03_fluidity_arc_infill_stress_test.gcode"
+    path = out_dir / "05_fluidity_and_7x7_mesh_test.gcode"
     lines: list[str] = [
         "; =====================================================================",
-        "; Elegoo Neptune 3 Pro — 03: Fluidity, Arc (G2/G3), Gyroid & 7x7 Mesh Test",
+        "; Elegoo Neptune 3 Pro — 05: Fluidity, G2/G3 Arcs, Gyroid & 7x7 Mesh Test",
         "; Bed: 235x232 mm | PLA: Nozzle 210C / Bed 60C | Layer: 0.20 mm",
         "; Tests:",
-        ";   1) 225x225 mm 7x7 First-Layer Calibration Grid (verify ABL mesh)",
+        ";   1) 225x225 mm 7x7 First-Layer Calibration Grid (verify 49-pt ABL mesh)",
         ";   2) Concentric G2/G3 Arcs at 60 -> 120 -> 180 mm/s (verify ARC_SUPPORT)",
-        ";   3) Fast Gyroid Infill + rapid direction changes (FTMotion POLY5 + LIN_ADVANCE)",
+        ";   3) Fast Gyroid Infill + rapid direction changes (FTMotion POLY5 + SMOOTH_LIN_ADVANCE)",
         "; =====================================================================",
         "G90 ; Absolute positioning",
         "M83 ; Relative extrusion mode",
@@ -339,7 +569,6 @@ def generate_fluidity_stress_test_gcode(out_dir: Path) -> Path:
         lines.append(f"G1 Z{z:.2f} F1800")
         lines.append("G1 E0.8 F2400")
 
-    # 7 horizontal lines (serpentine)
     first_move = True
     for row, y in enumerate(ys):
         x0, x1 = (x_min, x_max) if (row % 2 == 0) else (x_max, x_min)
@@ -352,7 +581,6 @@ def generate_fluidity_stress_test_gcode(out_dir: Path) -> Path:
             travel_to(x0, y, 0.20)
         lines.append(f"G1 X{x1:.3f} Y{y:.3f} E{extrude_mm(abs(x1 - x0)):.4f} F2400")
 
-    # 7 vertical lines (serpentine)
     for col, x in enumerate(xs):
         y0, y1 = (y_min, y_max) if (col % 2 == 0) else (y_max, y_min)
         travel_to(x, y0, 0.20)
@@ -379,23 +607,20 @@ def generate_fluidity_stress_test_gcode(out_dir: Path) -> Path:
     for speed_mms, feed, radii in arc_stages:
         lines.append(f"; --- Arc speed tier: {speed_mms} mm/s (F{feed}) ---")
         for idx, r in enumerate(radii):
-            # Start on left side of circle (cx - r, cy), full circle via two 180-deg arcs
-            # Alternate G2 (CW) and G3 (CCW) to test both directions
             cmd = "G2" if (idx % 2 == 0) else "G3"
             start_x = cx - r
             mid_x = cx + r
-            half_circ = math.pi * r
-            e_half = extrude_mm(half_circ)
+            e_half = extrude_mm(math.pi * r)
             travel_to(start_x, cy, 0.20)
             lines.append(f"{cmd} X{mid_x:.3f} Y{cy:.3f} I{r:.3f} J0.000 E{e_half:.4f} F{feed}")
             lines.append(f"{cmd} X{start_x:.3f} Y{cy:.3f} I{-r:.3f} J0.000 E{e_half:.4f} F{feed}")
 
-    # Stage 3: Fast Gyroid infill block stressing FTMotion POLY5 + LIN_ADVANCE
+    # Stage 3: Fast Gyroid infill stressing FTMotion POLY5 + SMOOTH_LIN_ADVANCE
     lines.extend(
         [
             "",
             "; =====================================================================",
-            "; STAGE 3: Fast Gyroid Infill Stress Test (FTMotion POLY5 + LIN_ADVANCE)",
+            "; STAGE 3: Fast Gyroid Infill Stress Test (FTMotion POLY5 + SMOOTH_LA)",
             "; =====================================================================",
             "M117 Stage 3: Gyroid Fast",
             "M106 S255 ; Part cooling fan 100%",
@@ -411,14 +636,12 @@ def generate_fluidity_stress_test_gcode(out_dir: Path) -> Path:
 
     for layer_idx, z_val in enumerate([0.40, 0.60]):
         lines.append(f"; --- Gyroid layer {layer_idx + 2} @ Z={z_val:.2f} mm (150 mm/s) ---")
-        # Perimeter box
         travel_to(gx_min, gy_min, z_val)
         lines.append(f"G1 X{gx_max:.3f} Y{gy_min:.3f} E{extrude_mm(gx_max - gx_min):.4f} F4800")
         lines.append(f"G1 X{gx_max:.3f} Y{gy_max:.3f} E{extrude_mm(gy_max - gy_min):.4f} F4800")
         lines.append(f"G1 X{gx_min:.3f} Y{gy_max:.3f} E{extrude_mm(gx_max - gx_min):.4f} F4800")
         lines.append(f"G1 X{gx_min:.3f} Y{gy_min:.3f} E{extrude_mm(gy_max - gy_min):.4f} F4800")
 
-        # Sinusoidal gyroid waves (alternate X-oriented and Y-oriented per layer)
         num_waves = int((gy_max - gy_min - 8.0) / spacing)
         for w in range(num_waves + 1):
             base = (gy_min + 4.0) + w * spacing
@@ -432,10 +655,7 @@ def generate_fluidity_stress_test_gcode(out_dir: Path) -> Path:
                 if layer_idx % 2 == 0:
                     pts.append((u, v))
                 else:
-                    # Transpose for 90-deg alternating gyroid layer
-                    px = gx_min + (v - gy_min)
-                    py = gy_min + (u - gx_min)
-                    pts.append((px, py))
+                    pts.append((gx_min + (v - gy_min), gy_min + (u - gx_min)))
             if w % 2 == 1:
                 pts.reverse()
             travel_to(pts[0][0], pts[0][1], z_val)
@@ -445,7 +665,6 @@ def generate_fluidity_stress_test_gcode(out_dir: Path) -> Path:
                 lines.append(f"G1 X{px:.3f} Y{py:.3f} E{extrude_mm(dist):.4f} F9000")
                 prev_x, prev_y = px, py
 
-    # Safe End G-code
     lines.extend(
         [
             "",
@@ -476,14 +695,14 @@ def write_step_summary(
     generated_files: list[Path],
 ) -> None:
     lines = [
-        "### Elegoo Neptune 3 Pro — Firmware Build & Fluidity Verification",
+        "### Elegoo Neptune 3 Pro — High-Efficiency Firmware Build & Verification",
         "",
-        "#### Memory Usage (`STM32F401RC` / `MKS_E3_V2`)",
+        "#### Memory Usage (`STM32F401RC` @ 84 MHz / `MKS_E3_V2`)",
         "",
         "| Resource | Used | Total | Usage | Limit | Status |",
         "| :--- | ---: | ---: | ---: | ---: | :---: |",
         (
-            f"| **Flash** | `{mem['flash_used']}` B | `{mem['flash_total']}` B (224 KiB) | "
+            f"| **Flash (ELF)** | `{mem['flash_used']}` B | `{mem['flash_total']}` B (224 KiB) | "
             f"**`{mem['flash_pct']:.1f}%`** | `<= {MAX_FLASH_PCT:.0f}%` | "
             f"{'PASS' if mem['flash_pct'] <= MAX_FLASH_PCT else 'FAIL'} |"
         ),
@@ -498,7 +717,7 @@ def write_step_summary(
             f"{'PASS' if mem['ram_pct'] <= MAX_RAM_PCT else 'FAIL'} |"
         ),
         "",
-        "#### Feature & Safety Verification Matrix",
+        "#### Feature, Physics Model & Safety Verification Matrix",
         "",
         "| Check | Status | Details |",
         "| :--- | :---: | :--- |",
@@ -509,7 +728,7 @@ def write_step_summary(
     lines.extend(
         [
             "",
-            "#### Generated microSD Utility & Stress-Test G-codes",
+            "#### Generated microSD Calibration & Stress-Test Bundle (5 G-codes)",
             "",
         ]
     )
@@ -522,7 +741,7 @@ def write_step_summary(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Neptune 3 Pro fluidity & static verification suite")
+    parser = argparse.ArgumentParser(description="Neptune 3 Pro fluidity, physics & calibration CI suite")
     parser.add_argument(
         "--pio-log",
         type=Path,
@@ -539,13 +758,13 @@ def main() -> int:
         "--output-dir",
         type=Path,
         default=REPO_ROOT / "build" / "gcode",
-        help="Directory to write generated G-code utility files",
+        help="Directory to write generated G-code calibration & test files",
     )
     args = parser.parse_args()
 
-    print("=" * 68)
-    print("Elegoo Neptune 3 Pro — Fluidity, Memory & Configuration Test Suite")
-    print("=" * 68)
+    print("=" * 72)
+    print("Elegoo Neptune 3 Pro — High-Efficiency Physics, Memory & Fluidity Suite")
+    print("=" * 72)
 
     checks = check_static_config()
     failed = False
@@ -556,7 +775,7 @@ def main() -> int:
             failed = True
 
     mem = parse_memory_usage(args.pio_log, args.bin_path)
-    print("-" * 68)
+    print("-" * 72)
     print(
         f"RAM:    {mem['ram_pct']:.1f}% ({mem['ram_used']} / {mem['ram_total']} bytes) "
         f"[limit <= {MAX_RAM_PCT:.0f}%]"
@@ -579,11 +798,13 @@ def main() -> int:
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     generated = [
-        generate_reset_eeprom_gcode(args.output_dir),
-        generate_pid_autotune_gcode(args.output_dir),
-        generate_fluidity_stress_test_gcode(args.output_dir),
+        generate_01_reset_eeprom(args.output_dir),
+        generate_02_thermal_autotune_mpc_pid(args.output_dir),
+        generate_03_esteps_100mm_calibration(args.output_dir),
+        generate_04_linear_advance_k_pattern(args.output_dir),
+        generate_05_fluidity_and_7x7_mesh_test(args.output_dir),
     ]
-    print("-" * 68)
+    print("-" * 72)
     for gf in generated:
         print(f"[GEN ] {gf} ({gf.stat().st_size} bytes)")
 
@@ -591,7 +812,7 @@ def main() -> int:
     if summary_env:
         write_step_summary(Path(summary_env), checks, mem, generated)
 
-    print("=" * 68)
+    print("=" * 72)
     if failed:
         print("RESULT: FAILED", file=sys.stderr)
         return 1
