@@ -7,7 +7,7 @@ Performs:
      DGUSDisplayDef.h/.cpp, and G29.cpp:
        - NEPTUNE_3_PRO sole default, LCD_LANGUAGE == en (no secondary languages)
        - M503 enabled, non-essential extended serial reports disabled
-       - SMOOTH_LIN_ADVANCE (K=0.08), FT_MOTION (POLY5), FWRETRACT disabled
+       - SMOOTH_LIN_ADVANCE (K=0.075), FT_MOTION (POLY5, X48 Y39), FWRETRACT disabled
        - EDGE_STEPPING (Marlin 2.1.x SQUARE_WAVE_STEPPING) & ADAPTIVE_STEP_SMOOTHING
        - SLOWDOWN, MIN_STEPS_PER_SEGMENT >= 8, ARC_SUPPORT, FAST_PWM_FAN
        - MPCTEMP (40W, fan, autotune, edit menu), PIDTEMPBED, EXTRUDER_AUTO_FAN_TEMPERATURE == 40
@@ -527,21 +527,34 @@ def generate_04_linear_advance_k_pattern(out_dir: Path) -> Path:
 
 def generate_05_fluidity_and_7x7_mesh_test(out_dir: Path) -> Path:
     """
-    Generate the combined 3-stage fluidity & 7x7 mesh stress test for Neptune 3 Pro
-    (235x232 mm bed, 60C bed, 210C nozzle, PLA):
-      Stage 1: 7x7 full-bed first-layer calibration grid (225x225 mm: X 5..230, Y 3.5..228.5)
-      Stage 2: High-speed concentric G2/G3 arcs (60 -> 120 -> 180 mm/s)
-      Stage 3: Fast Gyroid infill (Z=0.40 & Z=0.60 mm) stressing FTMotion POLY5 + SMOOTH_LIN_ADVANCE
+    Generate the collision-free 3-layer fluidity & 7x7 mesh stress test for
+    Elegoo Neptune 3 Pro (235x232 mm bed, 60C bed, 210C nozzle, PLA):
+      - Prime line: X [2.5 .. 3.1], Y [20.0 .. 180.0] @ Z=0.28 mm (disjoint from test)
+      - Phase A — Layer 1 (Z=0.20 mm): 7x7 ABL Mesh Uniformity Test
+          * Outer perimeter X [10.0 .. 225.0], Y [10.0 .. 222.0]
+          * 9 non-overlapping calibration patches (4 corners, 4 mid-edges, 100x100 mm center pad)
+          * Mandatory +0.40 mm Z-Hop (G1 Z0.60) on every non-extruding travel move
+      - Phase B — Layer 2 (Z=0.40 mm, centered on the 100x100 mm center pad):
+          * High-speed concentric G2/G3 arcs (60 -> 120 -> 180 mm/s, radii 12..44 mm, 4 mm spacing)
+          * Mandatory +0.40 mm Z-Hop (G1 Z0.80) between every circle
+      - Phase C — Layer 3 (Z=0.60 mm, centered above the Layer 2 arcs):
+          * High-acceleration Gyroid infill (80x80 mm, 150 mm/s) validating FTMotion POLY5 (X48 Y39)
+            and SMOOTH_LIN_ADVANCE (K=0.075) with zero same-layer crossings
+          * Mandatory +0.40 mm Z-Hop (G1 Z1.00) on every travel move
+      - End G-code: Safe park, cooldown, and Pink Panther melody (M300 + G4).
     """
     path = out_dir / "05_fluidity_and_7x7_mesh_test.gcode"
+    z_hop = 0.40
+
     lines: list[str] = [
         "; =====================================================================",
-        "; Elegoo Neptune 3 Pro — 05: Fluidity, G2/G3 Arcs, Gyroid & 7x7 Mesh Test",
+        "; Elegoo Neptune 3 Pro — 05: Collision-Free 3-Layer Fluidity & 7x7 Test",
         "; Bed: 235x232 mm | PLA: Nozzle 210C / Bed 60C | Layer: 0.20 mm",
-        "; Tests:",
-        ";   1) 225x225 mm 7x7 First-Layer Calibration Grid (verify 49-pt ABL mesh)",
-        ";   2) Concentric G2/G3 Arcs at 60 -> 120 -> 180 mm/s (verify ARC_SUPPORT)",
-        ";   3) Fast Gyroid Infill + rapid direction changes (FTMotion POLY5 + SMOOTH_LIN_ADVANCE)",
+        "; Zero same-layer crossings; +0.40 mm Z-Hop on every travel move:",
+        ";   Phase A (Layer 1, Z=0.20 mm): Outer perimeter + 9 mesh patches",
+        ";   Phase B (Layer 2, Z=0.40 mm): Concentric G2/G3 arcs (60/120/180 mm/s)",
+        ";   Phase C (Layer 3, Z=0.60 mm): Fast Gyroid infill (FTMotion + SMOOTH_LA)",
+        ";   Finale: Safe park + Pink Panther melody (M300 + G4)",
         "; =====================================================================",
         "G90 ; Absolute positioning",
         "M83 ; Relative extrusion mode",
@@ -551,72 +564,125 @@ def generate_05_fluidity_and_7x7_mesh_test(out_dir: Path) -> Path:
         "G28 ; Home all axes",
         "M420 S1 ; Enable saved 7x7 bilinear ABL mesh",
         "M104 S210 ; Heat nozzle to 210C",
-        "G1 X5.0 Y5.0 Z5.0 F3000",
+        "G1 Z5.00 F1800 ; Keep nozzle high while moving to prime start",
+        "G0 X2.500 Y20.000 F6000 ; Move to dedicated prime zone (outside test area)",
         "M109 S210 ; Wait for nozzle 210C",
         "G92 E0",
-        "; --- Prime line ---",
+        "; --- Prime line (X 2.5..3.1, continuous extruded U-turn, Z=0.28 mm) ---",
         "G1 Z0.28 F1200",
-        "G1 X5.0 Y20.0 F6000",
-        "G1 X5.0 Y180.0 E10.0 F1500",
-        "G1 X5.6 Y180.0 F6000",
-        "G1 X5.6 Y20.0 E10.0 F1500",
+        f"G1 X2.500 Y180.000 E{extrude_mm(160.0, layer_h=0.28):.4f} F1500",
+        f"G1 X3.100 Y180.000 E{extrude_mm(0.6, layer_h=0.28):.4f} F1500",
+        f"G1 X3.100 Y20.000 E{extrude_mm(160.0, layer_h=0.28):.4f} F1500",
         "G1 E-0.8 F2400 ; Retract",
-        "G1 Z0.60 F1800 ; Z-hop 0.40 mm",
         "",
-        "; =====================================================================",
-        "; STAGE 1: First-Layer 7x7 Calibration Grid (225 x 225 mm)",
-        "; Area: X [5.0 .. 230.0], Y [3.5 .. 228.5] @ Z=0.20 mm",
-        "; =====================================================================",
-        "M117 Stage 1: 7x7 Grid",
     ]
 
-    x_min, x_max = 5.0, 230.0
-    y_min, y_max = 3.5, 228.5
-    grid_n = 7
-    xs = [x_min + i * (x_max - x_min) / (grid_n - 1) for i in range(grid_n)]
-    ys = [y_min + i * (y_max - y_min) / (grid_n - 1) for i in range(grid_n)]
+    current_layer_z = 0.28
 
-    def travel_to(x: float, y: float, z: float) -> None:
-        lines.append("G1 E-0.8 F2400")
-        lines.append(f"G1 Z{z + 0.40:.2f} F1800")
+    def travel_to(x: float, y: float, z: float, *, retract: bool = True) -> None:
+        nonlocal current_layer_z
+        if retract:
+            lines.append("G1 E-0.8 F2400")
+        hop_z = max(current_layer_z, z) + z_hop
+        lines.append(f"G1 Z{hop_z:.2f} F1800")
         lines.append(f"G0 X{x:.3f} Y{y:.3f} F9000")
         lines.append(f"G1 Z{z:.2f} F1800")
         lines.append("G1 E0.8 F2400")
+        current_layer_z = z
 
-    first_move = True
-    for row, y in enumerate(ys):
-        x0, x1 = (x_min, x_max) if (row % 2 == 0) else (x_max, x_min)
-        if first_move:
-            lines.append(f"G0 X{x0:.3f} Y{y:.3f} F9000")
-            lines.append("G1 Z0.20 F1800")
-            lines.append("G1 E0.8 F2400")
-            first_move = False
-        else:
-            travel_to(x0, y, 0.20)
-        lines.append(f"G1 X{x1:.3f} Y{y:.3f} E{extrude_mm(abs(x1 - x0)):.4f} F2400")
+    def emit_patch(cx_p: float, cy_p: float, size: float, z_val: float, feed: int, spacing: float = 0.50) -> None:
+        """Emit a single square calibration patch (perimeter + non-overlapping serpentine fill)."""
+        half = size / 2.0
+        x0, x1 = cx_p - half, cx_p + half
+        y0, y1 = cy_p - half, cy_p + half
 
-    for col, x in enumerate(xs):
-        y0, y1 = (y_min, y_max) if (col % 2 == 0) else (y_max, y_min)
-        travel_to(x, y0, 0.20)
-        lines.append(f"G1 X{x:.3f} Y{y1:.3f} E{extrude_mm(abs(y1 - y0)):.4f} F2400")
+        # Outer patch border (closed loop, zero interior intersections)
+        travel_to(x0, y0, z_val)
+        lines.append(f"G1 X{x1:.3f} Y{y0:.3f} E{extrude_mm(size):.4f} F{feed}")
+        lines.append(f"G1 X{x1:.3f} Y{y1:.3f} E{extrude_mm(size):.4f} F{feed}")
+        lines.append(f"G1 X{x0:.3f} Y{y1:.3f} E{extrude_mm(size):.4f} F{feed}")
+        lines.append(f"G1 X{x0:.3f} Y{y0:.3f} E{extrude_mm(size):.4f} F{feed}")
 
-    # Stage 2: High-speed G2/G3 arcs (60 -> 120 -> 180 mm/s)
+        # Serpentine interior fill strictly inset from perimeter (0.55 mm > LINE_W)
+        inset = 0.55
+        ix0, ix1 = x0 + inset, x1 - inset
+        iy0, iy1 = y0 + inset, y1 - inset
+        num_rows = int((iy1 - iy0) / spacing) + 1
+        actual_dy = (iy1 - iy0) / max(1, num_rows - 1)
+
+        travel_to(ix0, iy0, z_val)
+        cur_x, cur_y = ix0, iy0
+        for r_idx in range(num_rows):
+            ty = iy0 + r_idx * actual_dy
+            if r_idx > 0:
+                lines.append(f"G1 X{cur_x:.3f} Y{ty:.3f} E{extrude_mm(abs(ty - cur_y)):.4f} F{feed}")
+                cur_y = ty
+            tx = ix1 if (r_idx % 2 == 0) else ix0
+            lines.append(f"G1 X{tx:.3f} Y{cur_y:.3f} E{extrude_mm(abs(tx - cur_x)):.4f} F{feed}")
+            cur_x = tx
+
+    # =========================================================================
+    # PHASE A — Layer 1 (Z = 0.20 mm): Outer Perimeter + 9 Mesh Patches
+    # =========================================================================
+    z_l1 = 0.20
+    px_min, px_max = 10.0, 225.0
+    py_min, py_max = 10.0, 222.0
+    lines.extend(
+        [
+            "; =====================================================================",
+            "; PHASE A — Layer 1 (Z=0.20 mm): 7x7 Mesh Uniformity Perimeter & 9 Patches",
+            "; Outer frame: X [10.0 .. 225.0], Y [10.0 .. 222.0]",
+            "; 8 outer patches (24x24 mm) + 1 center base pad (100x100 mm)",
+            "; =====================================================================",
+            "M117 Phase A: 7x7 L1",
+        ]
+    )
+
+    # Outer perimeter loop (already retracted & Z-hopped at Z=0.68 after prime line)
+    travel_to(px_min, py_min, z_l1, retract=False)
+    lines.append(f"G1 X{px_max:.3f} Y{py_min:.3f} E{extrude_mm(px_max - px_min):.4f} F2400")
+    lines.append(f"G1 X{px_max:.3f} Y{py_max:.3f} E{extrude_mm(py_max - py_min):.4f} F2400")
+    lines.append(f"G1 X{px_min:.3f} Y{py_max:.3f} E{extrude_mm(px_max - px_min):.4f} F2400")
+    lines.append(f"G1 X{px_min:.3f} Y{py_min:.3f} E{extrude_mm(py_max - py_min):.4f} F2400")
+
+    # 9 disjoint patches (4 corners, 4 mid-edges, 100x100 mm center base pad)
+    patches = [
+        ("Bottom-Left", 30.0, 30.0, 24.0, 2400),
+        ("Bottom-Center", 117.5, 30.0, 24.0, 2400),
+        ("Bottom-Right", 205.0, 30.0, 24.0, 2400),
+        ("Mid-Right", 205.0, 116.0, 24.0, 2400),
+        ("Top-Right", 205.0, 202.0, 24.0, 2400),
+        ("Top-Center", 117.5, 202.0, 24.0, 2400),
+        ("Top-Left", 30.0, 202.0, 24.0, 2400),
+        ("Mid-Left", 30.0, 116.0, 24.0, 2400),
+        ("Center Base Pad (100x100 mm)", 117.5, 116.0, 100.0, 3000),
+    ]
+    for label, pcx, pcy, psize, pfeed in patches:
+        lines.append(f"; --- Patch: {label} ({psize:.0f}x{psize:.0f} mm @ X{pcx:.1f} Y{pcy:.1f}) ---")
+        emit_patch(pcx, pcy, psize, z_l1, pfeed, spacing=0.50)
+
+    # =========================================================================
+    # PHASE B — Layer 2 (Z = 0.40 mm): Concentric G2/G3 High-Speed Arcs
+    # =========================================================================
+    z_l2 = 0.40
+    cx, cy = 117.5, 116.0
     lines.extend(
         [
             "",
             "; =====================================================================",
-            "; STAGE 2: High-Speed G2/G3 Arc Fluidity Test (60 -> 120 -> 180 mm/s)",
+            "; PHASE B — Layer 2 (Z=0.40 mm): High-Speed Concentric G2/G3 Arcs",
+            "; Printed cleanly on top of the Layer 1 100x100 mm center pad",
+            "; Speed tiers: 60 -> 120 -> 180 mm/s | 4.0 mm radial separation",
             "; =====================================================================",
-            "M117 Stage 2: G2/G3 Arcs",
+            "M117 Phase B: Arcs L2",
             "M106 S180 ; Part cooling fan 70%",
         ]
     )
 
-    cx, cy = 117.5, 116.0
     arc_stages = [
-        (60, 3600, [20.0, 26.0, 32.0]),
-        (120, 7200, [38.0, 44.0, 50.0]),
-        (180, 10800, [56.0, 62.0, 68.0]),
+        (60, 3600, [12.0, 16.0, 20.0]),
+        (120, 7200, [24.0, 28.0, 32.0]),
+        (180, 10800, [36.0, 40.0, 44.0]),
     ]
     for speed_mms, feed, radii in arc_stages:
         lines.append(f"; --- Arc speed tier: {speed_mms} mm/s (F{feed}) ---")
@@ -625,81 +691,336 @@ def generate_05_fluidity_and_7x7_mesh_test(out_dir: Path) -> Path:
             start_x = cx - r
             mid_x = cx + r
             e_half = extrude_mm(math.pi * r)
-            travel_to(start_x, cy, 0.20)
+            travel_to(start_x, cy, z_l2)
             lines.append(f"{cmd} X{mid_x:.3f} Y{cy:.3f} I{r:.3f} J0.000 E{e_half:.4f} F{feed}")
             lines.append(f"{cmd} X{start_x:.3f} Y{cy:.3f} I{-r:.3f} J0.000 E{e_half:.4f} F{feed}")
 
-    # Stage 3: Fast Gyroid infill stressing FTMotion POLY5 + SMOOTH_LIN_ADVANCE
+    # =========================================================================
+    # PHASE C — Layer 3 (Z = 0.60 mm): Fast Gyroid Infill (FTMotion + SMOOTH_LA)
+    # =========================================================================
+    z_l3 = 0.60
+    gx_min, gx_max = 77.5, 157.5  # 80x80 mm strictly above Layer 2 arcs
+    gy_min, gy_max = 76.0, 156.0
+    amp = 2.6                     # Peak-to-peak 5.2 mm < spacing 7.0 mm (1.8 mm clearance)
+    wavelength = 16.0
+    step_mm = 1.4
+    spacing = 7.0
+
     lines.extend(
         [
             "",
             "; =====================================================================",
-            "; STAGE 3: Fast Gyroid Infill Stress Test (FTMotion POLY5 + SMOOTH_LA)",
+            "; PHASE C — Layer 3 (Z=0.60 mm): High-Accel Gyroid Infill Stress Test",
+            "; Printed cleanly above Layer 2 arcs (80x80 mm @ 150 mm/s)",
+            "; Validates FTMotion POLY5 (X48 Y39) + SMOOTH_LIN_ADVANCE (K=0.075)",
             "; =====================================================================",
-            "M117 Stage 3: Gyroid Fast",
+            "M117 Phase C: Gyroid L3",
             "M106 S255 ; Part cooling fan 100%",
         ]
     )
 
-    gx_min, gx_max = 67.5, 167.5
-    gy_min, gy_max = 66.0, 166.0
-    amp = 3.2
-    wavelength = 16.0
-    step_mm = 1.6
-    spacing = 8.0
+    # Layer 3 bounding perimeter
+    travel_to(gx_min, gy_min, z_l3)
+    lines.append(f"G1 X{gx_max:.3f} Y{gy_min:.3f} E{extrude_mm(gx_max - gx_min):.4f} F4800")
+    lines.append(f"G1 X{gx_max:.3f} Y{gy_max:.3f} E{extrude_mm(gy_max - gy_min):.4f} F4800")
+    lines.append(f"G1 X{gx_min:.3f} Y{gy_max:.3f} E{extrude_mm(gx_max - gx_min):.4f} F4800")
+    lines.append(f"G1 X{gx_min:.3f} Y{gy_min:.3f} E{extrude_mm(gy_max - gy_min):.4f} F4800")
 
-    for layer_idx, z_val in enumerate([0.40, 0.60]):
-        lines.append(f"; --- Gyroid layer {layer_idx + 2} @ Z={z_val:.2f} mm (150 mm/s) ---")
-        travel_to(gx_min, gy_min, z_val)
-        lines.append(f"G1 X{gx_max:.3f} Y{gy_min:.3f} E{extrude_mm(gx_max - gx_min):.4f} F4800")
-        lines.append(f"G1 X{gx_max:.3f} Y{gy_max:.3f} E{extrude_mm(gy_max - gy_min):.4f} F4800")
-        lines.append(f"G1 X{gx_min:.3f} Y{gy_max:.3f} E{extrude_mm(gx_max - gx_min):.4f} F4800")
-        lines.append(f"G1 X{gx_min:.3f} Y{gy_min:.3f} E{extrude_mm(gy_max - gy_min):.4f} F4800")
+    # Non-intersecting Gyroid waves strictly inside [gx_min+1.5 .. gx_max-1.5] x [gy_min+1.9 .. gy_max-1.9]
+    y_margin = 4.5
+    x_margin = 1.5
+    num_waves = int((gy_max - gy_min - 2.0 * y_margin) / spacing) + 1
+    for w in range(num_waves):
+        base = (gy_min + y_margin) + w * spacing
+        phase = math.pi if (w % 2 == 1) else 0.0
+        steps = int((gx_max - gx_min - 2.0 * x_margin) / step_mm)
+        u_start = gx_min + x_margin
+        u_span = (gx_max - gx_min) - 2.0 * x_margin
+        pts: list[tuple[float, float]] = []
+        for s in range(steps + 1):
+            u = u_start + (u_span * s / steps)
+            v = base + amp * math.sin((2.0 * math.pi * (u - gx_min) / wavelength) + phase)
+            pts.append((u, v))
+        if w % 2 == 1:
+            pts.reverse()
+        travel_to(pts[0][0], pts[0][1], z_l3)
+        prev_x, prev_y = pts[0]
+        for px, py in pts[1:]:
+            dist = math.hypot(px - prev_x, py - prev_y)
+            lines.append(f"G1 X{px:.3f} Y{py:.3f} E{extrude_mm(dist):.4f} F9000")
+            prev_x, prev_y = px, py
 
-        num_waves = int((gy_max - gy_min - 8.0) / spacing)
-        for w in range(num_waves + 1):
-            base = (gy_min + 4.0) + w * spacing
-            phase = math.pi if (w % 2 == 1) else 0.0
-            steps = int((gx_max - gx_min - 2.0) / step_mm)
-            pts: list[tuple[float, float]] = []
-            for s in range(steps + 1):
-                u = (gx_min + 1.0) + s * step_mm
-                v = base + amp * math.sin((2.0 * math.pi * (u - gx_min) / wavelength) + phase)
-                v = max(gy_min + 0.8, min(gy_max - 0.8, v))
-                if layer_idx % 2 == 0:
-                    pts.append((u, v))
-                else:
-                    pts.append((gx_min + (v - gy_min), gy_min + (u - gx_min)))
-            if w % 2 == 1:
-                pts.reverse()
-            travel_to(pts[0][0], pts[0][1], z_val)
-            prev_x, prev_y = pts[0]
-            for px, py in pts[1:]:
-                dist = math.hypot(px - prev_x, py - prev_y)
-                lines.append(f"G1 X{px:.3f} Y{py:.3f} E{extrude_mm(dist):.4f} F9000")
-                prev_x, prev_y = px, py
-
+    # =========================================================================
+    # End G-code — Safe Park, Cooldown & Pink Panther Melody (M300 + G4)
+    # =========================================================================
     lines.extend(
         [
             "",
             "; =====================================================================",
-            "; End G-code — Safe Park & Cooldown",
+            "; End G-code — Safe Park, Cooldown & Pink Panther Melody (M300 + G4)",
             "; =====================================================================",
             "G1 E-2.0 F2400 ; Retract",
-            "G1 Z15.0 F1800 ; Raise Z safely",
-            "G0 X10.0 Y220.0 F6000 ; Present print bed",
+            "G1 Z15.00 F1800 ; Raise Z safely before parking",
+            "G0 X10.000 Y220.000 F6000 ; Present print bed",
             "M106 S0 ; Cooling fan off",
             "M104 S0 ; Hotend off",
             "M140 S0 ; Bed off",
             "M84 ; Disable steppers",
             "M117 Stress Test Done",
-            "M300 S1000 P200",
+            "; --- Pink Panther Theme (Henry Mancini, E5 minor) ---",
+            "M300 S622 P140 ; D#5",
+            "M300 S659 P320 ; E5",
+            "G4 P180",
+            "M300 S740 P140 ; F#5",
+            "M300 S784 P320 ; G5",
+            "G4 P180",
+            "M300 S622 P130 ; D#5",
+            "M300 S659 P260 ; E5",
+            "G4 P60",
+            "M300 S740 P130 ; F#5",
+            "M300 S784 P260 ; G5",
+            "G4 P60",
+            "M300 S1047 P140 ; C6",
+            "M300 S988 P260 ; B5",
+            "G4 P60",
+            "M300 S659 P140 ; E5",
+            "M300 S784 P260 ; G5",
+            "G4 P60",
+            "M300 S988 P140 ; B5",
+            "M300 S932 P520 ; A#5",
+            "G4 P90",
+            "M300 S880 P130 ; A5",
+            "M300 S784 P130 ; G5",
+            "M300 S659 P130 ; E5",
+            "M300 S587 P130 ; D5",
+            "M300 S659 P550 ; E5",
             "",
         ]
     )
 
     path.write_text("\n".join(lines), encoding="utf-8")
     return path
+
+
+def _segments_intersect_or_overlap(
+    s1: tuple[float, float, float, float],
+    s2: tuple[float, float, float, float],
+    eps: float = 1e-5,
+) -> bool:
+    """
+    Return True if 2D segments s1=(x1,y1,x2,y2) and s2=(x3,y3,x4,y4) cross in
+    their interior, form a T-junction, or overlap collinearly.
+    Shared polygon/polyline corner vertices (non-overlapping) return False.
+    """
+    x1, y1, x2, y2 = s1
+    x3, y3, x4, y4 = s2
+
+    # Fast AABB rejection
+    if (
+        max(x1, x2) < min(x3, x4) - eps
+        or max(x3, x4) < min(x1, x2) - eps
+        or max(y1, y2) < min(y3, y4) - eps
+        or max(y3, y4) < min(y1, y2) - eps
+    ):
+        return False
+
+    def pts_eq(ax: float, ay: float, bx: float, by: float) -> bool:
+        return abs(ax - bx) <= 1e-4 and abs(ay - by) <= 1e-4
+
+    # Check if segments share an endpoint
+    shared: tuple[tuple[float, float], tuple[float, float], tuple[float, float]] | None = None
+    if pts_eq(x1, y1, x3, y3):
+        shared = ((x1, y1), (x2, y2), (x4, y4))
+    elif pts_eq(x1, y1, x4, y4):
+        shared = ((x1, y1), (x2, y2), (x3, y3))
+    elif pts_eq(x2, y2, x3, y3):
+        shared = ((x2, y2), (x1, y1), (x4, y4))
+    elif pts_eq(x2, y2, x4, y4):
+        shared = ((x2, y2), (x1, y1), (x3, y3))
+
+    if shared is not None:
+        (sx, sy), (ax, ay), (bx, by) = shared
+        v1x, v1y = ax - sx, ay - sy
+        v2x, v2y = bx - sx, by - sy
+        l1 = math.hypot(v1x, v1y)
+        l2 = math.hypot(v2x, v2y)
+        if l1 <= eps or l2 <= eps:
+            return False
+        # Fold-back overlap iff both segments leave the shared vertex in the exact same direction
+        cos_theta = (v1x * v2x + v1y * v2y) / (l1 * l2)
+        return cos_theta > 0.9999
+
+    def cross(ax: float, ay: float, bx: float, by: float, cx: float, cy: float) -> float:
+        return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+
+    def on_seg(ax: float, ay: float, bx: float, by: float, px: float, py: float) -> bool:
+        return (
+            min(ax, bx) - eps <= px <= max(ax, bx) + eps
+            and min(ay, by) - eps <= py <= max(ay, by) + eps
+        )
+
+    d1 = cross(x3, y3, x4, y4, x1, y1)
+    d2 = cross(x3, y3, x4, y4, x2, y2)
+    d3 = cross(x1, y1, x2, y2, x3, y3)
+    d4 = cross(x1, y1, x2, y2, x4, y4)
+
+    if ((d1 > eps and d2 < -eps) or (d1 < -eps and d2 > eps)) and (
+        (d3 > eps and d4 < -eps) or (d3 < -eps and d4 > eps)
+    ):
+        return True
+
+    if abs(d1) <= eps and on_seg(x3, y3, x4, y4, x1, y1):
+        return True
+    if abs(d2) <= eps and on_seg(x3, y3, x4, y4, x2, y2):
+        return True
+    if abs(d3) <= eps and on_seg(x1, y1, x2, y2, x3, y3):
+        return True
+    if abs(d4) <= eps and on_seg(x1, y1, x2, y2, x4, y4):
+        return True
+
+    return False
+
+
+def verify_05_gcode_geometry(gcode_path: Path) -> tuple[bool, str]:
+    """
+    Parse 05_fluidity_and_7x7_mesh_test.gcode and mathematically verify:
+      1. Zero overlapping or crossing extruded segments on any same Z layer.
+      2. Every XY travel move after printing starts has Z-Hop >= +0.40 mm above last print Z.
+      3. All extruded coordinates stay strictly within Neptune 3 Pro bed (235x232 mm).
+      4. All 3 phases exist on distinct layers (Z=0.20, Z=0.40, Z=0.60 mm).
+      5. Pink Panther end melody (M300 + G4) is present.
+    """
+    token_re = re.compile(r"([A-Z])(-?\d+(?:\.\d+)?)")
+    layers: dict[float, list[tuple[float, float, float, float]]] = {}
+    cur_x, cur_y, cur_z = 0.0, 0.0, 0.0
+    last_print_z: float | None = None
+    travel_moves = 0
+    zhop_violations: list[str] = []
+    bounds_violations: list[str] = []
+    m300_count = 0
+    g4_count = 0
+    arc_count = 0
+
+    for lineno, raw in enumerate(gcode_path.read_text(encoding="utf-8").splitlines(), start=1):
+        code = raw.split(";", 1)[0].strip()
+        if not code:
+            continue
+        tokens = {m.group(1): float(m.group(2)) for m in token_re.finditer(code)}
+        cmd = code.split()[0]
+
+        if cmd == "M300":
+            m300_count += 1
+            continue
+        if cmd == "G4":
+            g4_count += 1
+            continue
+        if cmd not in ("G0", "G1", "G2", "G3"):
+            continue
+
+        nx = tokens.get("X", cur_x)
+        ny = tokens.get("Y", cur_y)
+        nz = tokens.get("Z", cur_z)
+        e_val = tokens.get("E", 0.0)
+        xy_dist = math.hypot(nx - cur_x, ny - cur_y)
+
+        if cmd in ("G0", "G1"):
+            if e_val > 1e-6 and xy_dist > 1e-5:
+                z_key = round(nz, 2)
+                layers.setdefault(z_key, []).append((cur_x, cur_y, nx, ny))
+                last_print_z = nz
+                for px, py in ((cur_x, cur_y), (nx, ny)):
+                    if not (0.0 <= px <= BED_X and 0.0 <= py <= BED_Y):
+                        bounds_violations.append(f"L{lineno}: ({px:.2f}, {py:.2f})")
+            elif xy_dist > 1e-5:
+                travel_moves += 1
+                if last_print_z is not None and nz < last_print_z + 0.39:
+                    zhop_violations.append(
+                        f"L{lineno}: travel at Z={nz:.2f} (last print Z={last_print_z:.2f}, need >= {last_print_z + 0.40:.2f})"
+                    )
+        elif cmd in ("G2", "G3") and e_val > 1e-6:
+            arc_count += 1
+            i_off = tokens.get("I", 0.0)
+            j_off = tokens.get("J", 0.0)
+            cx_a = cur_x + i_off
+            cy_a = cur_y + j_off
+            radius = math.hypot(i_off, j_off)
+            a0 = math.atan2(cur_y - cy_a, cur_x - cx_a)
+            a1 = math.atan2(ny - cy_a, nx - cx_a)
+            if cmd == "G2":
+                sweep = a1 - a0
+                if sweep >= -1e-6:
+                    sweep -= 2.0 * math.pi
+            else:
+                sweep = a1 - a0
+                if sweep <= 1e-6:
+                    sweep += 2.0 * math.pi
+            z_key = round(nz, 2)
+            steps = max(12, int(abs(sweep) / math.radians(10.0)))
+            px, py = cur_x, cur_y
+            for s in range(1, steps + 1):
+                ang = a0 + sweep * (s / steps)
+                qx = cx_a + radius * math.cos(ang)
+                qy = cy_a + radius * math.sin(ang)
+                if not (0.0 <= qx <= BED_X and 0.0 <= qy <= BED_Y):
+                    bounds_violations.append(f"L{lineno}: arc ({qx:.2f}, {qy:.2f})")
+                layers.setdefault(z_key, []).append((px, py, qx, qy))
+                px, py = qx, qy
+            last_print_z = nz
+
+        cur_x, cur_y, cur_z = nx, ny, nz
+
+    # Check pairwise overlaps/crossings within each Z layer
+    collisions: list[str] = []
+    total_segments = 0
+    for z_key, segs in sorted(layers.items()):
+        total_segments += len(segs)
+        n = len(segs)
+        for i in range(n):
+            s1 = segs[i]
+            for j in range(i + 1, n):
+                if _segments_intersect_or_overlap(s1, segs[j]):
+                    collisions.append(f"Z={z_key:.2f}: seg[{i}] {s1} x seg[{j}] {segs[j]}")
+                    if len(collisions) >= 5:
+                        break
+            if len(collisions) >= 5:
+                break
+
+    required_layers = {0.20, 0.40, 0.60}
+    missing_layers = sorted(required_layers - set(layers.keys()))
+    melody_ok = m300_count >= 15 and g4_count >= 5
+
+    ok = (
+        not collisions
+        and not zhop_violations
+        and not bounds_violations
+        and not missing_layers
+        and arc_count >= 18
+        and melody_ok
+    )
+
+    if ok:
+        layer_summary = ", ".join(f"Z={k:.2f}({len(v)})" for k, v in sorted(layers.items()))
+        return (
+            True,
+            f"0 collisions across {total_segments} segments [{layer_summary}]; "
+            f"{travel_moves} travels all Z-Hopped >= +0.40 mm; {arc_count} G2/G3 arcs; "
+            f"Pink Panther melody ({m300_count} M300 / {g4_count} G4)",
+        )
+
+    errors: list[str] = []
+    if collisions:
+        errors.append(f"collisions={collisions[:3]}")
+    if zhop_violations:
+        errors.append(f"zhop_violations={zhop_violations[:3]}")
+    if bounds_violations:
+        errors.append(f"bounds_violations={bounds_violations[:3]}")
+    if missing_layers:
+        errors.append(f"missing_layers={missing_layers}")
+    if arc_count < 18:
+        errors.append(f"arc_count={arc_count}<18")
+    if not melody_ok:
+        errors.append(f"melody(M300={m300_count}, G4={g4_count})")
+    return False, "; ".join(errors)
 
 
 def write_step_summary(
@@ -821,6 +1142,13 @@ def main() -> int:
     print("-" * 72)
     for gf in generated:
         print(f"[GEN ] {gf} ({gf.stat().st_size} bytes)")
+
+    # Automated geometry, collision & Z-Hop verification on 05_fluidity_and_7x7_mesh_test.gcode
+    geo_ok, geo_detail = verify_05_gcode_geometry(generated[4])
+    checks.append(("05 Stress Test Geometry, Z-Hop & Melody", geo_ok, geo_detail))
+    print(f"[{'PASS' if geo_ok else 'FAIL'}] 05 Stress Test Geometry, Z-Hop & Melody: {geo_detail}")
+    if not geo_ok:
+        failed = True
 
     summary_env = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_env:

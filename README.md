@@ -53,9 +53,12 @@ Run the 5 `.gcode` files extracted from **`Neptune-3-Pro-Firmware`** in order af
    - All **49 points (7×7, 3 probes per point)** are probed and automatically saved & verified to EEPROM; then tune Z-Offset with paper (`Z = 0.1 mm`) and tap **Back / Save**.
 4. **`03_esteps_100mm_calibration.gcode` — Direct Drive E-Steps (100 mm):**
    - Mark your filament **120 mm** above the extruder intake before running. The file heats to 210 °C and extrudes 100 mm slowly (`1 mm/s`) for zero slip. Measure the remaining length `R` to the mark, compute `new_E = current_E * 100 / (120 - R)`, and save via `M92 E<new_E>` + `M500`.
-5. **`04_linear_advance_k_pattern.gcode` & `05_fluidity_and_7x7_mesh_test.gcode` — K-Factor & Full Fluidity Stress Test:**
+5. **`04_linear_advance_k_pattern.gcode` & `05_fluidity_and_7x7_mesh_test.gcode` — K-Factor & Collision-Free 3-Layer Fluidity Test:**
    - Print **`04_linear_advance_k_pattern.gcode`** (`K = 0.00` to `0.12`, step `0.02`, 20 → 80 → 20 mm/s transitions), pick the most uniform line, and save with `M900 K<best>` + `M500`.
-   - Print **`05_fluidity_and_7x7_mesh_test.gcode`** (PLA 210 °C / 60 °C) to verify left-to-right **7×7 first-layer mesh uniformity** (`225 × 225 mm`), high-speed **`G2`/`G3` arcs** (`60 → 120 → 180 mm/s`), and fast **Gyroid infill** (`FT_MOTION POLY5` + `SMOOTH_LIN_ADVANCE`).
+   - Print **`05_fluidity_and_7x7_mesh_test.gcode`** (PLA 210 °C / 60 °C, zero same-layer crossings, `+0.40 mm` Z-Hop on every travel move, verified automatically in CI):
+     - **Phase A — Layer 1 (`Z = 0.20 mm`):** Outer perimeter (`215 × 212 mm`) + **9 disjoint calibration patches** (4 corners, 4 mid-edges, `100 × 100 mm` center base pad) to validate the 7×7 ABL mesh across the entire bed.
+     - **Phase B — Layer 2 (`Z = 0.40 mm`):** High-speed concentric **`G2`/`G3` arcs** (`60 → 120 → 180 mm/s`, 4 mm radial spacing) printed cleanly on top of the center pad.
+     - **Phase C — Layer 3 (`Z = 0.60 mm`):** Fast **Gyroid infill** (`80 × 80 mm` @ `150 mm/s`) above the arcs to stress **`FT_MOTION` (`POLY5`, `X48 Y39`)** + **`SMOOTH_LIN_ADVANCE` (`K=0.075`)**, finishing with safe park and the **Pink Panther melody** (`M300` + `G4`).
 
 ---
 
