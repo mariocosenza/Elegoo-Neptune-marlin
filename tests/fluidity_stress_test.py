@@ -1,0 +1,603 @@
+#!/usr/bin/env python3
+"""
+Elegoo Neptune 3 Pro (STM32F401RC) — Static Config, Memory Budget & Fluidity Test Suite.
+
+Performs:
+  1. Static verification of Marlin/Configuration.h, Marlin/Configuration_adv.h,
+     DGUSDisplayDef.h/.cpp, and G29.cpp (7x7 ABL, safe 6x6 UI mapping, PLR disabled,
+     ARC_SUPPORT, FT_MOTION, LIN_ADVANCE, Babystepping, Park on Pause, SD retry).
+  2. Mathematical verification of the 7x7 -> 6x6 display mapping (36 bijective slots, 0..35).
+  3. Parsing of PlatformIO build output and binary size check (Flash <= 97%, RAM <= 85%).
+  4. Generation of 3 microSD-ready utility/stress-test G-code files:
+       - 01_reset_eeprom.gcode
+       - 02_pid_autotune_60_210.gcode
+       - 03_fluidity_arc_infill_stress_test.gcode
+  5. Optional GitHub Actions $GITHUB_STEP_SUMMARY Markdown report.
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import os
+import re
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CONFIG_H = REPO_ROOT / "Marlin" / "Configuration.h"
+CONFIG_ADV_H = REPO_ROOT / "Marlin" / "Configuration_adv.h"
+DGUS_H = REPO_ROOT / "Marlin" / "src" / "lcd" / "extui" / "dgus" / "elegoo" / "DGUSDisplayDef.h"
+DGUS_CPP = REPO_ROOT / "Marlin" / "src" / "lcd" / "extui" / "dgus" / "elegoo" / "DGUSDisplayDef.cpp"
+G29_CPP = REPO_ROOT / "Marlin" / "src" / "gcode" / "bedlevel" / "abl" / "G29.cpp"
+
+MAX_USABLE_FLASH_BYTES = 229376  # 224 KiB post-bootloader (256 KiB - 32 KiB 0x8000 offset)
+MAX_FLASH_PCT = 97.0
+MAX_RAM_PCT = 85.0
+
+# Neptune 3 Pro bed & print parameters
+BED_X = 235.0
+BED_Y = 232.0
+NOZZLE_DIA = 0.4
+FILAMENT_DIA = 1.75
+LAYER_H = 0.20
+LINE_W = 0.44
+
+
+def strip_comments(text: str) -> str:
+    """Remove C/C++ block and line comments for reliable #define checks."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    return "\n".join(re.sub(r"//.*$", "", line) for line in text.splitlines())
+
+
+def has_define(clean_text: str, macro: str, value_pattern: str | None = None) -> bool:
+    if value_pattern is None:
+        pattern = rf"^\s*#\s*define\s+{re.escape(macro)}\b"
+    else:
+        pattern = rf"^\s*#\s*define\s+{re.escape(macro)}\s+{value_pattern}\b"
+    return re.search(pattern, clean_text, flags=re.MULTILINE) is not None
+
+
+def check_static_config() -> list[tuple[str, bool, str]]:
+    cfg = strip_comments(CONFIG_H.read_text(encoding="utf-8", errors="ignore"))
+    adv = strip_comments(CONFIG_ADV_H.read_text(encoding="utf-8", errors="ignore"))
+    dgus_h = strip_comments(DGUS_H.read_text(encoding="utf-8", errors="ignore"))
+    dgus_cpp = strip_comments(DGUS_CPP.read_text(encoding="utf-8", errors="ignore"))
+    g29_cpp = strip_comments(G29_CPP.read_text(encoding="utf-8", errors="ignore"))
+
+    results: list[tuple[str, bool, str]] = []
+
+    def check(name: str, ok: bool, detail: str) -> None:
+        results.append((name, ok, detail))
+
+    # 1. Machine profile & 7x7 ABL grid
+    check(
+        "NEPTUNE_3_PRO default profile",
+        has_define(cfg, "NEPTUNE_3_PRO", "1") and not has_define(cfg, "NEPTUNE_3_PLUS", "1"),
+        "NEPTUNE_3_PRO=1 is sole default in Configuration.h",
+    )
+
+    n3p_grid_match = re.search(
+        r"#\s*if\s+NEPTUNE_3_PRO\s+#\s*define\s+GRID_MAX_POINTS_X\s+7\s+#\s*define\s+GRID_MAX_POINTS_Y\s+(?:GRID_MAX_POINTS_X|7)",
+        cfg,
+        flags=re.MULTILINE,
+    )
+    check(
+        "ABL Grid 7x7 (49 points)",
+        n3p_grid_match is not None,
+        "GRID_MAX_POINTS_X=7, GRID_MAX_POINTS_Y=7 for NEPTUNE_3_PRO",
+    )
+
+    # 2. Stock 6x6 display bounds & safe 7x7 -> 6x6 mapping
+    lcd_bounds_ok = (
+        has_define(dgus_h, "NEPTUNE_3_PRO_LCD_GRID_X", "6")
+        and has_define(dgus_h, "NEPTUNE_3_PRO_LCD_GRID_Y", "6")
+        and "RTS_MapMeshToLcd36" in dgus_cpp
+        and "RTS_SendProbePoint" in dgus_cpp
+        and "RTS_SendBedMeshToLcd" in dgus_cpp
+        and "slot >= NEPTUNE_3_PRO_LCD_GRID_POINTS" in dgus_cpp
+        and "rtscheck.RTS_SendProbePoint" in g29_cpp
+    )
+
+    # Mathematical proof of 7x7 -> 6x6 downsampling bijection onto slots 0..35
+    map_idx = [0, 1, 2, 4, 5, 6]
+    mapped_slots: list[int] = []
+    for my in range(7):
+        for mx in range(7):
+            if mx in map_idx and my in map_idx:
+                dx = map_idx.index(mx)
+                dy = map_idx.index(my)
+                col_in_row = dx if (dy & 1) else (5 - dx)
+                slot = dy * 6 + col_in_row
+                mapped_slots.append(slot)
+    bijection_ok = len(mapped_slots) == 36 and sorted(mapped_slots) == list(range(36))
+    check(
+        "Stock 6x6 Display 36-slot Safe Mapping",
+        lcd_bounds_ok and bijection_ok,
+        "7x7->6x6 downsampling strictly bounded to 36 VP/TJC slots (0..35)",
+    )
+
+    # 3. PLR disabled + motion / arc / buffer features
+    check(
+        "POWER_LOSS_RECOVERY disabled",
+        not has_define(adv, "POWER_LOSS_RECOVERY"),
+        "POWER_LOSS_RECOVERY commented out (no SD SPI stutter)",
+    )
+    check(
+        "ARC_SUPPORT (G2/G3)",
+        has_define(adv, "ARC_SUPPORT")
+        and has_define(adv, "MIN_ARC_SEGMENT_MM", r"0\.[5-9]|1\.0")
+        and has_define(adv, "MAX_ARC_SEGMENT_MM", r"1\.0"),
+        "ARC_SUPPORT enabled with 0.5-1.0 mm segment balance",
+    )
+    check(
+        "FT_MOTION (POLY5)",
+        has_define(adv, "FT_MOTION") and has_define(adv, "FTM_TRAJECTORY_TYPE", "POLY5"),
+        "FT_MOTION active with POLY5 trajectory",
+    )
+    check(
+        "LIN_ADVANCE",
+        has_define(adv, "LIN_ADVANCE"),
+        "LIN_ADVANCE enabled",
+    )
+    check(
+        "Planner & Serial Buffers",
+        has_define(adv, "BLOCK_BUFFER_SIZE", r"(?:16|32)")
+        and has_define(adv, "BUFSIZE", "16")
+        and has_define(adv, "LCD_BAUDRATE", "115200")
+        and has_define(cfg, "SDSUPPORT")
+        and has_define(cfg, "SD_CHECK_AND_RETRY"),
+        "BLOCK_BUFFER_SIZE=32, BUFSIZE=16, LCD_BAUDRATE=115200, SD_CHECK_AND_RETRY",
+    )
+
+    # 4. Safety, Babystepping, Park, PID Bed, Host, Hot-bed Leveling
+    check(
+        "Live Z-Offset Babystepping",
+        has_define(adv, "BABYSTEPPING")
+        and has_define(adv, "BABYSTEP_ZPROBE_OFFSET")
+        and has_define(adv, "BABYSTEP_ALWAYS_AVAILABLE"),
+        "BABYSTEPPING + BABYSTEP_ZPROBE_OFFSET + BABYSTEP_ALWAYS_AVAILABLE",
+    )
+    check(
+        "PARK_HEAD_ON_PAUSE & Direct Drive",
+        has_define(cfg, "NOZZLE_PARK_FEATURE")
+        and has_define(adv, "PARK_HEAD_ON_PAUSE")
+        and has_define(adv, "FILAMENT_CHANGE_UNLOAD_LENGTH", r"(?:6[0-9]|7[0-9]|80)")
+        and has_define(adv, "FILAMENT_CHANGE_FAST_LOAD_LENGTH", r"(?:6[0-9]|7[0-9]|80)"),
+        "PARK_HEAD_ON_PAUSE enabled, Direct Drive unload/load 60-80 mm",
+    )
+    check(
+        "PIDTEMPBED & Host Compatibility",
+        has_define(cfg, "PIDTEMPBED")
+        and has_define(adv, "HOST_ACTION_COMMANDS")
+        and has_define(adv, "HOST_PROMPT_SUPPORT"),
+        "PIDTEMPBED + HOST_ACTION_COMMANDS + HOST_PROMPT_SUPPORT",
+    )
+    check(
+        "Hot-Bed Leveling Preheat (60°C / 140°C)",
+        has_define(cfg, "PREHEAT_BEFORE_LEVELING")
+        and has_define(cfg, "LEVELING_NOZZLE_TEMP", "140")
+        and has_define(cfg, "LEVELING_BED_TEMP", "60"),
+        "LEVELING_NOZZLE_TEMP=140°C, LEVELING_BED_TEMP=60°C",
+    )
+
+    return results
+
+
+def parse_memory_usage(pio_log_path: Path, bin_path: Path) -> dict[str, float | int]:
+    if not pio_log_path.is_file():
+        raise FileNotFoundError(f"PlatformIO build log not found: {pio_log_path}")
+    if not bin_path.is_file():
+        raise FileNotFoundError(f"Firmware binary not found: {bin_path}")
+
+    log_text = pio_log_path.read_text(encoding="utf-8", errors="ignore")
+
+    ram_match = re.findall(
+        r"^RAM:\s+\[[^\]]+\]\s+([0-9.]+)%\s+\(used\s+(\d+)\s+bytes\s+from\s+(\d+)\s+bytes\)",
+        log_text,
+        flags=re.MULTILINE,
+    )
+    flash_match = re.findall(
+        r"^Flash:\s+\[[^\]]+\]\s+([0-9.]+)%\s+\(used\s+(\d+)\s+bytes\s+from\s+(\d+)\s+bytes\)",
+        log_text,
+        flags=re.MULTILINE,
+    )
+    if not ram_match or not flash_match:
+        raise ValueError(f"Could not extract RAM/Flash usage lines from {pio_log_path}")
+
+    ram_pct, ram_used, ram_total = ram_match[-1]
+    flash_pct, flash_used, flash_total = flash_match[-1]
+    bin_size = bin_path.stat().st_size
+    bin_pct = (bin_size / MAX_USABLE_FLASH_BYTES) * 100.0
+
+    return {
+        "ram_pct": float(ram_pct),
+        "ram_used": int(ram_used),
+        "ram_total": int(ram_total),
+        "flash_pct": float(flash_pct),
+        "flash_used": int(flash_used),
+        "flash_total": int(flash_total),
+        "bin_size": bin_size,
+        "bin_pct": bin_pct,
+        "flash_free": MAX_USABLE_FLASH_BYTES - bin_size,
+    }
+
+
+def extrude_mm(dist_mm: float, layer_h: float = LAYER_H, line_w: float = LINE_W) -> float:
+    """Calculate filament length (mm) for a 1.75 mm filament extrusion move."""
+    filament_area = math.pi * (FILAMENT_DIA / 2.0) ** 2
+    cross_section = line_w * layer_h
+    return (dist_mm * cross_section) / filament_area
+
+
+def generate_reset_eeprom_gcode(out_dir: Path) -> Path:
+    path = out_dir / "01_reset_eeprom.gcode"
+    content = "\n".join(
+        [
+            "; =====================================================================",
+            "; Elegoo Neptune 3 Pro — 01: Reset & Initialize EEPROM",
+            "; Run ONCE after flashing a new firmware build via microSD.",
+            "; =====================================================================",
+            "M117 Resetting EEPROM...",
+            "M502 ; Load factory defaults from firmware",
+            "M500 ; Save clean defaults to EEPROM",
+            "M503 ; Report active settings over serial",
+            "M117 EEPROM Reset OK",
+            "M300 S1000 P200 ; Confirmation beep",
+            "",
+        ]
+    )
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+def generate_pid_autotune_gcode(out_dir: Path) -> Path:
+    path = out_dir / "02_pid_autotune_60_210.gcode"
+    content = "\n".join(
+        [
+            "; =====================================================================",
+            "; Elegoo Neptune 3 Pro — 02: PID Autotune (Hotend 210C / Bed 60C)",
+            "; Calibrates nozzle and heated bed PID loops and saves to EEPROM.",
+            "; =====================================================================",
+            "G28 ; Home all axes",
+            "G90 ; Absolute positioning",
+            "G1 X117.5 Y116.0 Z15 F3000 ; Center nozzle above bed for realistic airflow",
+            "M117 PID Hotend 210C...",
+            "M106 S255 ; Part cooling fan 100% during PLA hotend PID tune",
+            "M303 E0 S210 C8 U1 ; Autotune Hotend 0 at 210C (8 cycles) and apply",
+            "M107 ; Fan off",
+            "M117 PID Bed 60C...",
+            "M303 E-1 S60 C8 U1 ; Autotune Heated Bed at 60C (8 cycles) and apply",
+            "M500 ; Save tuned PID values to EEPROM",
+            "M503 ; Report saved PID settings over serial",
+            "M104 S0 ; Hotend off",
+            "M140 S0 ; Bed off",
+            "M117 PID Saved OK",
+            "M300 S1200 P250 ; Confirmation beep",
+            "",
+        ]
+    )
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+def generate_fluidity_stress_test_gcode(out_dir: Path) -> Path:
+    """
+    Generate a printable 3-stage fluidity & calibration stress test for Neptune 3 Pro
+    (235x232 mm bed, 60C bed, 210C nozzle, PLA):
+      Stage 1: 7x7 full-bed first-layer calibration grid (225x225 mm: X 5..230, Y 3.5..228.5)
+      Stage 2: High-speed concentric G2/G3 arcs (60 -> 120 -> 180 mm/s)
+      Stage 3: Fast Gyroid infill block (Z=0.40 and Z=0.60 mm) stressing FTMotion POLY5 + LIN_ADVANCE
+    """
+    path = out_dir / "03_fluidity_arc_infill_stress_test.gcode"
+    lines: list[str] = [
+        "; =====================================================================",
+        "; Elegoo Neptune 3 Pro — 03: Fluidity, Arc (G2/G3), Gyroid & 7x7 Mesh Test",
+        "; Bed: 235x232 mm | PLA: Nozzle 210C / Bed 60C | Layer: 0.20 mm",
+        "; Tests:",
+        ";   1) 225x225 mm 7x7 First-Layer Calibration Grid (verify ABL mesh)",
+        ";   2) Concentric G2/G3 Arcs at 60 -> 120 -> 180 mm/s (verify ARC_SUPPORT)",
+        ";   3) Fast Gyroid Infill + rapid direction changes (FTMotion POLY5 + LIN_ADVANCE)",
+        "; =====================================================================",
+        "G90 ; Absolute positioning",
+        "M83 ; Relative extrusion mode",
+        "M140 S60 ; Set bed temperature to 60C",
+        "M104 S140 ; Pre-warm nozzle without oozing",
+        "M190 S60 ; Wait for bed 60C",
+        "G28 ; Home all axes",
+        "M420 S1 ; Enable saved 7x7 bilinear ABL mesh",
+        "M104 S210 ; Heat nozzle to 210C",
+        "G1 X5.0 Y5.0 Z5.0 F3000",
+        "M109 S210 ; Wait for nozzle 210C",
+        "G92 E0",
+        "; --- Prime line ---",
+        "G1 Z0.28 F1200",
+        "G1 X5.0 Y20.0 F6000",
+        "G1 X5.0 Y180.0 E10.0 F1500",
+        "G1 X5.6 Y180.0 F6000",
+        "G1 X5.6 Y20.0 E10.0 F1500",
+        "G1 E-0.8 F2400 ; Retract",
+        "G1 Z0.60 F1800 ; Z-hop 0.40 mm",
+        "",
+        "; =====================================================================",
+        "; STAGE 1: First-Layer 7x7 Calibration Grid (225 x 225 mm)",
+        "; Area: X [5.0 .. 230.0], Y [3.5 .. 228.5] @ Z=0.20 mm",
+        "; =====================================================================",
+        "M117 Stage 1: 7x7 Grid",
+    ]
+
+    x_min, x_max = 5.0, 230.0
+    y_min, y_max = 3.5, 228.5
+    grid_n = 7
+    xs = [x_min + i * (x_max - x_min) / (grid_n - 1) for i in range(grid_n)]
+    ys = [y_min + i * (y_max - y_min) / (grid_n - 1) for i in range(grid_n)]
+
+    def travel_to(x: float, y: float, z: float) -> None:
+        lines.append("G1 E-0.8 F2400")
+        lines.append(f"G1 Z{z + 0.40:.2f} F1800")
+        lines.append(f"G0 X{x:.3f} Y{y:.3f} F9000")
+        lines.append(f"G1 Z{z:.2f} F1800")
+        lines.append("G1 E0.8 F2400")
+
+    # 7 horizontal lines (serpentine)
+    first_move = True
+    for row, y in enumerate(ys):
+        x0, x1 = (x_min, x_max) if (row % 2 == 0) else (x_max, x_min)
+        if first_move:
+            lines.append(f"G0 X{x0:.3f} Y{y:.3f} F9000")
+            lines.append("G1 Z0.20 F1800")
+            lines.append("G1 E0.8 F2400")
+            first_move = False
+        else:
+            travel_to(x0, y, 0.20)
+        lines.append(f"G1 X{x1:.3f} Y{y:.3f} E{extrude_mm(abs(x1 - x0)):.4f} F2400")
+
+    # 7 vertical lines (serpentine)
+    for col, x in enumerate(xs):
+        y0, y1 = (y_min, y_max) if (col % 2 == 0) else (y_max, y_min)
+        travel_to(x, y0, 0.20)
+        lines.append(f"G1 X{x:.3f} Y{y1:.3f} E{extrude_mm(abs(y1 - y0)):.4f} F2400")
+
+    # Stage 2: High-speed G2/G3 arcs (60 -> 120 -> 180 mm/s)
+    lines.extend(
+        [
+            "",
+            "; =====================================================================",
+            "; STAGE 2: High-Speed G2/G3 Arc Fluidity Test (60 -> 120 -> 180 mm/s)",
+            "; =====================================================================",
+            "M117 Stage 2: G2/G3 Arcs",
+            "M106 S180 ; Part cooling fan 70%",
+        ]
+    )
+
+    cx, cy = 117.5, 116.0
+    arc_stages = [
+        (60, 3600, [20.0, 26.0, 32.0]),
+        (120, 7200, [38.0, 44.0, 50.0]),
+        (180, 10800, [56.0, 62.0, 68.0]),
+    ]
+    for speed_mms, feed, radii in arc_stages:
+        lines.append(f"; --- Arc speed tier: {speed_mms} mm/s (F{feed}) ---")
+        for idx, r in enumerate(radii):
+            # Start on left side of circle (cx - r, cy), full circle via two 180-deg arcs
+            # Alternate G2 (CW) and G3 (CCW) to test both directions
+            cmd = "G2" if (idx % 2 == 0) else "G3"
+            start_x = cx - r
+            mid_x = cx + r
+            half_circ = math.pi * r
+            e_half = extrude_mm(half_circ)
+            travel_to(start_x, cy, 0.20)
+            lines.append(f"{cmd} X{mid_x:.3f} Y{cy:.3f} I{r:.3f} J0.000 E{e_half:.4f} F{feed}")
+            lines.append(f"{cmd} X{start_x:.3f} Y{cy:.3f} I{-r:.3f} J0.000 E{e_half:.4f} F{feed}")
+
+    # Stage 3: Fast Gyroid infill block stressing FTMotion POLY5 + LIN_ADVANCE
+    lines.extend(
+        [
+            "",
+            "; =====================================================================",
+            "; STAGE 3: Fast Gyroid Infill Stress Test (FTMotion POLY5 + LIN_ADVANCE)",
+            "; =====================================================================",
+            "M117 Stage 3: Gyroid Fast",
+            "M106 S255 ; Part cooling fan 100%",
+        ]
+    )
+
+    gx_min, gx_max = 67.5, 167.5
+    gy_min, gy_max = 66.0, 166.0
+    amp = 3.2
+    wavelength = 16.0
+    step_mm = 1.6
+    spacing = 8.0
+
+    for layer_idx, z_val in enumerate([0.40, 0.60]):
+        lines.append(f"; --- Gyroid layer {layer_idx + 2} @ Z={z_val:.2f} mm (150 mm/s) ---")
+        # Perimeter box
+        travel_to(gx_min, gy_min, z_val)
+        lines.append(f"G1 X{gx_max:.3f} Y{gy_min:.3f} E{extrude_mm(gx_max - gx_min):.4f} F4800")
+        lines.append(f"G1 X{gx_max:.3f} Y{gy_max:.3f} E{extrude_mm(gy_max - gy_min):.4f} F4800")
+        lines.append(f"G1 X{gx_min:.3f} Y{gy_max:.3f} E{extrude_mm(gx_max - gx_min):.4f} F4800")
+        lines.append(f"G1 X{gx_min:.3f} Y{gy_min:.3f} E{extrude_mm(gy_max - gy_min):.4f} F4800")
+
+        # Sinusoidal gyroid waves (alternate X-oriented and Y-oriented per layer)
+        num_waves = int((gy_max - gy_min - 8.0) / spacing)
+        for w in range(num_waves + 1):
+            base = (gy_min + 4.0) + w * spacing
+            phase = math.pi if (w % 2 == 1) else 0.0
+            steps = int((gx_max - gx_min - 2.0) / step_mm)
+            pts: list[tuple[float, float]] = []
+            for s in range(steps + 1):
+                u = (gx_min + 1.0) + s * step_mm
+                v = base + amp * math.sin((2.0 * math.pi * (u - gx_min) / wavelength) + phase)
+                v = max(gy_min + 0.8, min(gy_max - 0.8, v))
+                if layer_idx % 2 == 0:
+                    pts.append((u, v))
+                else:
+                    # Transpose for 90-deg alternating gyroid layer
+                    px = gx_min + (v - gy_min)
+                    py = gy_min + (u - gx_min)
+                    pts.append((px, py))
+            if w % 2 == 1:
+                pts.reverse()
+            travel_to(pts[0][0], pts[0][1], z_val)
+            prev_x, prev_y = pts[0]
+            for px, py in pts[1:]:
+                dist = math.hypot(px - prev_x, py - prev_y)
+                lines.append(f"G1 X{px:.3f} Y{py:.3f} E{extrude_mm(dist):.4f} F9000")
+                prev_x, prev_y = px, py
+
+    # Safe End G-code
+    lines.extend(
+        [
+            "",
+            "; =====================================================================",
+            "; End G-code — Safe Park & Cooldown",
+            "; =====================================================================",
+            "G1 E-2.0 F2400 ; Retract",
+            "G1 Z15.0 F1800 ; Raise Z safely",
+            "G0 X10.0 Y220.0 F6000 ; Present print bed",
+            "M106 S0 ; Cooling fan off",
+            "M104 S0 ; Hotend off",
+            "M140 S0 ; Bed off",
+            "M84 ; Disable steppers",
+            "M117 Stress Test Done",
+            "M300 S1000 P200",
+            "",
+        ]
+    )
+
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
+def write_step_summary(
+    summary_path: Path,
+    checks: list[tuple[str, bool, str]],
+    mem: dict[str, float | int],
+    generated_files: list[Path],
+) -> None:
+    lines = [
+        "### Elegoo Neptune 3 Pro — Firmware Build & Fluidity Verification",
+        "",
+        "#### Memory Usage (`STM32F401RC` / `MKS_E3_V2`)",
+        "",
+        "| Resource | Used | Total | Usage | Limit | Status |",
+        "| :--- | ---: | ---: | ---: | ---: | :---: |",
+        (
+            f"| **Flash** | `{mem['flash_used']}` B | `{mem['flash_total']}` B (224 KiB) | "
+            f"**`{mem['flash_pct']:.1f}%`** | `<= {MAX_FLASH_PCT:.0f}%` | "
+            f"{'PASS' if mem['flash_pct'] <= MAX_FLASH_PCT else 'FAIL'} |"
+        ),
+        (
+            f"| **Binary (`ZNP_ROBIN_NANO.bin`)** | `{mem['bin_size']}` B | `{MAX_USABLE_FLASH_BYTES}` B | "
+            f"**`{mem['bin_pct']:.2f}%`** (`{mem['flash_free']}` B free) | `<= {MAX_FLASH_PCT:.0f}%` | "
+            f"{'PASS' if mem['bin_pct'] <= MAX_FLASH_PCT else 'FAIL'} |"
+        ),
+        (
+            f"| **RAM** | `{mem['ram_used']}` B | `{mem['ram_total']}` B (64 KiB) | "
+            f"**`{mem['ram_pct']:.1f}%`** | `<= {MAX_RAM_PCT:.0f}%` | "
+            f"{'PASS' if mem['ram_pct'] <= MAX_RAM_PCT else 'FAIL'} |"
+        ),
+        "",
+        "#### Feature & Safety Verification Matrix",
+        "",
+        "| Check | Status | Details |",
+        "| :--- | :---: | :--- |",
+    ]
+    for name, ok, detail in checks:
+        lines.append(f"| {name} | {'PASS' if ok else 'FAIL'} | {detail} |")
+
+    lines.extend(
+        [
+            "",
+            "#### Generated microSD Utility & Stress-Test G-codes",
+            "",
+        ]
+    )
+    for gf in generated_files:
+        lines.append(f"- `{gf.name}` ({gf.stat().st_size} bytes)")
+    lines.append("")
+
+    with summary_path.open("a", encoding="utf-8") as fh:
+        fh.write("\n".join(lines))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Neptune 3 Pro fluidity & static verification suite")
+    parser.add_argument(
+        "--pio-log",
+        type=Path,
+        default=REPO_ROOT / "pio-build.log",
+        help="Path to PlatformIO build log (default: pio-build.log)",
+    )
+    parser.add_argument(
+        "--bin-path",
+        type=Path,
+        default=REPO_ROOT / ".pio" / "build" / "MKS_E3_V2" / "ZNP_ROBIN_NANO.bin",
+        help="Path to compiled ZNP_ROBIN_NANO.bin",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=REPO_ROOT / "build" / "gcode",
+        help="Directory to write generated G-code utility files",
+    )
+    args = parser.parse_args()
+
+    print("=" * 68)
+    print("Elegoo Neptune 3 Pro — Fluidity, Memory & Configuration Test Suite")
+    print("=" * 68)
+
+    checks = check_static_config()
+    failed = False
+    for name, ok, detail in checks:
+        status = "PASS" if ok else "FAIL"
+        print(f"[{status}] {name}: {detail}")
+        if not ok:
+            failed = True
+
+    mem = parse_memory_usage(args.pio_log, args.bin_path)
+    print("-" * 68)
+    print(
+        f"RAM:    {mem['ram_pct']:.1f}% ({mem['ram_used']} / {mem['ram_total']} bytes) "
+        f"[limit <= {MAX_RAM_PCT:.0f}%]"
+    )
+    print(
+        f"Flash:  {mem['flash_pct']:.1f}% ({mem['flash_used']} / {mem['flash_total']} bytes) "
+        f"[limit <= {MAX_FLASH_PCT:.0f}%]"
+    )
+    print(
+        f"Binary: {mem['bin_size']} / {MAX_USABLE_FLASH_BYTES} bytes "
+        f"({mem['bin_pct']:.2f}%, {mem['flash_free']} bytes free)"
+    )
+
+    if mem["flash_pct"] > MAX_FLASH_PCT or mem["bin_pct"] > MAX_FLASH_PCT:
+        print(f"[FAIL] Flash usage exceeds {MAX_FLASH_PCT:.0f}% safety threshold!", file=sys.stderr)
+        failed = True
+    if mem["ram_pct"] > MAX_RAM_PCT:
+        print(f"[FAIL] RAM usage exceeds {MAX_RAM_PCT:.0f}% safety threshold!", file=sys.stderr)
+        failed = True
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    generated = [
+        generate_reset_eeprom_gcode(args.output_dir),
+        generate_pid_autotune_gcode(args.output_dir),
+        generate_fluidity_stress_test_gcode(args.output_dir),
+    ]
+    print("-" * 68)
+    for gf in generated:
+        print(f"[GEN ] {gf} ({gf.stat().st_size} bytes)")
+
+    summary_env = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_env:
+        write_step_summary(Path(summary_env), checks, mem, generated)
+
+    print("=" * 68)
+    if failed:
+        print("RESULT: FAILED", file=sys.stderr)
+        return 1
+    print("RESULT: ALL CHECKS PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

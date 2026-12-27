@@ -105,6 +105,11 @@
   #define AUTO_BED_LEVEL_15POINT_VP          0x111C
   #define AUTO_BED_LEVEL_16POINT_VP          0x111E
 
+  // Stock Elegoo Neptune 3 Pro TJC/DWIN display has a fixed 6x6 (36-slot) grid UI
+  #define NEPTUNE_3_PRO_LCD_GRID_X           6
+  #define NEPTUNE_3_PRO_LCD_GRID_Y           6
+  #define NEPTUNE_3_PRO_LCD_GRID_POINTS      (NEPTUNE_3_PRO_LCD_GRID_X * NEPTUNE_3_PRO_LCD_GRID_Y)
+
   #define PRINT_SURPLUS_TIME_HOUR_VP         0x1162
   #define PRINT_SURPLUS_TIME_MIN_VP          0x1164
   #define SELECT_MODE_ICON_VP                0x1166
@@ -267,6 +272,8 @@
       void RTS_SDcard_Stop();
       void RTS_HandleData();
       void RTS_Init();
+      void RTS_SendBedMeshToLcd();
+      void RTS_SendProbePoint(uint8_t mx, uint8_t my, float z);
 
       DB recdat;
       DB snddat;

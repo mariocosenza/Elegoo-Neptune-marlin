@@ -42,51 +42,22 @@ jobs:
           set -o pipefail
           pio run -e MKS_E3_V2 2>&1 | tee pio-build.log
 
-      - name: Report RAM & Flash usage and verify binary
+      - name: Run fluidity & memory verification suite and generate G-codes
         shell: bash
         run: |
-          BIN_PATH=".pio/build/MKS_E3_V2/ZNP_ROBIN_NANO.bin"
-          if [ ! -f "$BIN_PATH" ]; then
-            echo "::error::Expected firmware binary not found at $BIN_PATH"
-            exit 1
-          fi
+          python tests/fluidity_stress_test.py \
+            --pio-log pio-build.log \
+            --bin-path .pio/build/MKS_E3_V2/ZNP_ROBIN_NANO.bin \
+            --output-dir build/gcode
 
-          RAM_LINE=$(grep -E '^RAM:' pio-build.log | tail -n 1 || true)
-          FLASH_LINE=$(grep -E '^Flash:' pio-build.log | tail -n 1 || true)
-          BIN_SIZE=$(stat -c%s "$BIN_PATH")
-          MAX_FLASH=229376
-          BIN_PCT=$(awk "BEGIN { printf \"%.2f\", ($BIN_SIZE / $MAX_FLASH) * 100 }")
-          FREE_BYTES=$((MAX_FLASH - BIN_SIZE))
-
-          echo "============================================================"
-          echo "Elegoo Neptune 3 Pro (STM32F401RC) Memory Usage Summary"
-          echo "============================================================"
-          echo "${RAM_LINE:-RAM: (not reported)}"
-          echo "${FLASH_LINE:-Flash: (not reported)}"
-          echo "Binary: $BIN_PATH (${BIN_SIZE} / ${MAX_FLASH} bytes, ${BIN_PCT}%, ${FREE_BYTES} bytes free)"
-          echo "============================================================"
-
-          {
-            echo "### Elegoo Neptune 3 Pro Firmware Build"
-            echo ""
-            echo "- **Environment:** \`MKS_E3_V2\` (\`STM32F401RC\`, \`NEPTUNE_3_PRO\`)"
-            echo "- **Binary:** \`ZNP_ROBIN_NANO.bin\` (${BIN_SIZE} / ${MAX_FLASH} bytes — **${BIN_PCT}%** of 224 KiB usable Flash, ${FREE_BYTES} bytes free)"
-            echo "- **PlatformIO Memory Report:**"
-            echo '```text'
-            echo "${RAM_LINE:-RAM: (not reported)}"
-            echo "${FLASH_LINE:-Flash: (not reported)}"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          if [ "$BIN_SIZE" -gt "$MAX_FLASH" ]; then
-            echo "::error::Firmware binary (${BIN_SIZE} bytes) exceeds 224 KiB usable Flash (${MAX_FLASH} bytes)!"
-            exit 1
-          fi
-
-      - name: Upload Neptune 3 Pro firmware artifact
+      - name: Upload Neptune 3 Pro firmware & G-code utility bundle
         uses: actions/upload-artifact@v4
         with:
           name: Neptune-3-Pro-Firmware
-          path: .pio/build/MKS_E3_V2/ZNP_ROBIN_NANO.bin
+          path: |
+            .pio/build/MKS_E3_V2/ZNP_ROBIN_NANO.bin
+            build/gcode/01_reset_eeprom.gcode
+            build/gcode/02_pid_autotune_60_210.gcode
+            build/gcode/03_fluidity_arc_infill_stress_test.gcode
           if-no-files-found: error
           retention-days: 30
