@@ -150,11 +150,11 @@ def check_static_config() -> list[tuple[str, bool, str]]:
 
     # 3. Advanced Physics & Motion Models
     check(
-        "SMOOTH_LIN_ADVANCE & LIN_ADVANCE (K=0.08)",
+        "SMOOTH_LIN_ADVANCE & LIN_ADVANCE (K=0.075)",
         has_define(adv, "LIN_ADVANCE")
         and has_define(adv, "SMOOTH_LIN_ADVANCE")
-        and has_define(adv, "ADVANCE_K", r"0\.08"),
-        "LIN_ADVANCE (K=0.08) + SMOOTH_LIN_ADVANCE enabled",
+        and has_define(adv, "ADVANCE_K", r"0\.075"),
+        "LIN_ADVANCE (ADVANCE_K=0.075) + SMOOTH_LIN_ADVANCE enabled",
     )
     check(
         "FT_MOTION (POLY5) & FWRETRACT Disabled",
@@ -316,14 +316,15 @@ def generate_01_reset_eeprom(out_dir: Path) -> Path:
             "; =====================================================================",
             "; Elegoo Neptune 3 Pro — 01: Reset EEPROM & Enable Calibrated FTMotion",
             "; Run ONCE right after flashing a new firmware build via microSD.",
-            "; Loads factory defaults (X=48.0 Hz, Y=39.0 Hz, damping 0.1, POLY5),",
-            "; enables FTMotion (M493 S1) with calibrated X/Y frequencies, and saves.",
+            "; Loads factory defaults (X=48.0 Hz, Y=39.0 Hz, damping 0.1, POLY5, K=0.075),",
+            "; enables FTMotion (M493 S1) with calibrated X/Y frequencies & LA K=0.075, and saves.",
             "; =====================================================================",
             "M117 Resetting EEPROM...",
-            "M502 ; Load factory defaults from firmware (X=48.0 Hz, Y=39.0 Hz)",
+            "M502 ; Load factory defaults from firmware (X=48.0 Hz, Y=39.0 Hz, K=0.075)",
             "M493 S1 ; Enable Fixed-Time Motion (POLY5 trajectory)",
             "M493 X C1 A48.0 I0.1 ; Set X-axis ZV input shaper to 48.0 Hz (damping 0.1)",
             "M493 Y C1 A39.0 I0.1 ; Set Y-axis ZV input shaper to 39.0 Hz (damping 0.1)",
+            "M900 K0.075 ; Apply calibrated Direct Drive Linear Advance K=0.075",
             "M500 ; Save all calibrated settings to EEPROM",
             "M503 ; Report active settings over serial for verification",
             "M117 EEPROM + FTM OK",
@@ -492,8 +493,8 @@ def generate_04_linear_advance_k_pattern(out_dir: Path) -> Path:
     lines.extend(
         [
             "",
-            "; --- Restore default K=0.08 & Safe Park ---",
-            "M900 K0.08",
+            "; --- Restore default K=0.075 & Safe Park ---",
+            "M900 K0.075",
             "G1 E-2.0 F2400",
             "G1 Z15.0 F1800",
             "G0 X10.0 Y220.0 F6000",
