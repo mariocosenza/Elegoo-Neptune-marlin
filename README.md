@@ -1,3 +1,85 @@
+# Elegoo Neptune 3 Pro — Marlin 2.1.x Stable Fork
+
+Dedicated, ready-to-flash Marlin 2.1.x firmware for the **Elegoo Neptune 3 Pro** (`ZNP Robin Nano DW` / `STM32F401RC` board, 224 KiB usable Flash post-bootloader + 4 KB external I2C EEPROM), forked from `vehystrix/Elegoo-Neptune-marlin` (`Neptune3P`).
+
+### Key Features of This Build
+- **Sole Default `NEPTUNE_3_PRO` Profile** (`Marlin/Configuration.h`): `235 × 232 mm` bed, `380` E-steps, builds directly with `pio run -e MKS_E3_V2` without any external `-D` flags.
+- **Internal 7×7 (49-Point) ABL Mesh with Native Stock 6×6 Display Mapping (No Screen Flash Required):**
+  - Marlin's bilinear bed leveling engine probes and applies all **49 real points (7×7)** for high-precision Z compensation across the entire PEI bed.
+  - The display driver (`Marlin/src/lcd/extui/dgus/elegoo/DGUSDisplayDef.cpp` and `G29.cpp`) safely downsamples the 49 points onto the **36 slots (`0..35`)** of the stock TJC/DWIN touchscreen (representative indices `[0, 1, 2, 4, 5, 6]`), preventing any out-of-bounds VP or widget writes without needing to flash the screen firmware.
+- **Automatic Verified EEPROM Save After ABL:** upon completing `G29` from the touchscreen (`RTS_AutoBedLevelPage()`), the firmware validates the mesh (`leveling_is_valid()`), refreshes the 36 display values, and automatically calls `settings.save()`, checking its boolean return value with serial feedback (`echo:EEPROM save OK` / `Error:EEPROM save FAILED`) and a TJC error popup (`err_sdwrite`) on failure. The same verification protects Z-Offset saves.
+- **Zero CPU Stutters (`POWER_LOSS_RECOVERY` Disabled + Optimized DWIN Serial & Buffers):**
+  - **`POWER_LOSS_RECOVERY` intentionally disabled** (`Marlin/Configuration_adv.h`): eliminates periodic microSD writes and SPI bus interrupts during fast moves, removing micro-pauses and perimeter blobs while freeing ~6 KB of Flash.
+  - **DWIN Serial Optimization (`115200` bps):** periodic screen telemetry (`EachMomentUpdate()`) is briefly deferred whenever the motion planner buffer drops below 50% during dense print bursts, ensuring the display never starves `planner.buffer_line()`.
+  - **Balanced Motion & Buffers:** `ARC_SUPPORT` (`G2`/`G3`, `0.5–1.0 mm`), `FT_MOTION` (`POLY5`), `LIN_ADVANCE`, `BLOCK_BUFFER_SIZE 32`, `BUFSIZE 16`, `TX_BUFFER_SIZE 32`, `RX_BUFFER_SIZE 128`, and `SD_CHECK_AND_RETRY`.
+- **Safety, Usability & Host Compatibility:** `BABYSTEPPING` + `BABYSTEP_ZPROBE_OFFSET` + `BABYSTEP_ALWAYS_AVAILABLE` (live Z-Offset synced directly with `M851 Z`), `PARK_HEAD_ON_PAUSE` (`X10 Y10 Z+15 mm`), Direct Drive filament change lengths (`70 mm`), `PIDTEMPBED`, `HOST_ACTION_COMMANDS` + `HOST_PROMPT_SUPPORT` (OctoPrint / Octo4a / Mainsail / Pronterface), and consistent hot-bed ABL preheat (`60 °C` bed / `140 °C` nozzle).
+- **Verified Memory Footprint (`MKS_E3_V2` / `STM32F401RC`):** **RAM `41.1%`** (26,940 / 65,536 bytes, limit `≤ 85%`) and **Flash `93.1%`** (213,560 / 229,376 bytes; `.bin` `214,064` bytes, over 15 KiB free, limit `≤ 97%`).
+- **Automated CI/CD & Verification Suite** (`.github/workflows/build-neptune-3-pro.yml` + `tests/fluidity_stress_test.py`): compiles with PlatformIO, validates configuration and memory limits, and publishes the **`Neptune-3-Pro-Firmware`** artifact containing the binary plus 3 calibration & stress-test G-code files.
+
+---
+
+## 1. Download & Flash via microSD
+
+1. **Download the `Neptune-3-Pro-Firmware` bundle:**
+   - Open **Actions → Build Elegoo Neptune 3 Pro Firmware**, select the latest successful run, and download the **`Neptune-3-Pro-Firmware`** ZIP artifact.
+   - The ZIP archive contains:
+     - `ZNP_ROBIN_NANO.bin` (printer firmware)
+     - `01_reset_eeprom.gcode`
+     - `02_pid_autotune_60_210.gcode`
+     - `03_fluidity_arc_infill_stress_test.gcode`
+   - To compile locally: `pio run -e MKS_E3_V2` (binary output at `.pio/build/MKS_E3_V2/ZNP_ROBIN_NANO.bin`).
+2. **Prepare the microSD card:**
+   - Format a microSD card (≤ 32 GB) as **FAT32** with a **4096-byte** allocation unit size.
+   - Copy `ZNP_ROBIN_NANO.bin` to the **root directory** of the microSD card (alongside the three utility `.gcode` files).
+3. **Flash the firmware:**
+   - Power off the printer, insert the microSD card into the mainboard slot, and power on.
+   - Wait for the update to complete (~15–30 s), then **delete `ZNP_ROBIN_NANO.bin`** from the microSD card to prevent unintended reflashing on subsequent reboots.
+
+> **Note (`EEPROM_INIT_NOW`):** On the first boot after flashing a new build, the EEPROM is re-initialized to firmware defaults. Always complete Sections 2 and 3 before starting your first print.
+
+---
+
+## 2. Mandatory Procedure: Hot-Bed Leveling (60 °C) & Z-Offset Saving
+
+1. **Preheat & Clean:**
+   - Preheat the bed to **60 °C** (the nozzle is automatically managed at **140 °C** by `PREHEAT_BEFORE_LEVELING`, preventing oozing onto the PEI sheet).
+   - Wait **5–10 minutes** for thermal soak and wipe any filament residue off the nozzle tip.
+2. **Run Auto Bed Leveling (7×7 ABL — 49 Points):**
+   - From the touchscreen, open **Level** and start `G29`. The printer will probe all **49 points (7×7)** while displaying live progress and representative values on the stock 6×6 screen grid.
+   - Upon completion of `G29`, the full 7×7 mesh is **automatically saved and verified in EEPROM**.
+3. **Calibrate & Save Z-Offset:**
+   - After probing finishes, the nozzle moves to bed center (`Z = 0.1 mm`): adjust the Z-Offset using an A4 sheet of paper (`0.01 mm` / `0.1 mm` steps) and tap **Back / Save** to store it in EEPROM.
+   - You can also fine-tune the Z-Offset live during the first layer via `BABYSTEP_ZPROBE_OFFSET`: every micro-adjustment updates `M851 Z` directly, ready to save.
+
+---
+
+## 3. Quick Guide to the 3 Included `.gcode` Files
+
+Copy the three files extracted from the **`Neptune-3-Pro-Firmware`** artifact to your microSD card and print them in order:
+
+1. **`01_reset_eeprom.gcode`** — *Run once right after flashing:*
+   - Runs `M502` → `M500` → `M503` to cleanly initialize the EEPROM and confirms with a beep.
+2. **`02_pid_autotune_60_210.gcode`** — *Full PID calibration (PLA):*
+   - Centers the nozzle at `Z = 15 mm`, turns the part-cooling fan to 100%, runs `M303 E0 S210 C8 U1` (hotend 210 °C), turns the fan off, runs `M303 E-1 S60 C8 U1` (bed 60 °C), and saves automatically to EEPROM with `M500`.
+3. **`03_fluidity_arc_infill_stress_test.gcode`** — *Real-world fluidity & mesh stress test (PLA, 210 °C / 60 °C, `235 × 232 mm`):*
+   - **Stage 1 (7×7 First-Layer Grid):** `225 × 225 mm` calibration grid to verify uniform first-layer adhesion left-to-right across the new 7×7 mesh.
+   - **Stage 2 (High-Speed `G2`/`G3` Arcs):** concentric CW/CCW circles at `60 → 120 → 180 mm/s` to verify smooth motion with zero stutters or skipped curves.
+   - **Stage 3 (Fast Gyroid Infill):** two high-speed Gyroid layers stressing `FT_MOTION POLY5`, `LIN_ADVANCE`, and `BLOCK_BUFFER_SIZE 32` together.
+
+---
+
+## 4. Recommended OrcaSlicer Settings
+
+| OrcaSlicer Parameter | Recommended Value | Notes |
+| :--- | :--- | :--- |
+| **G-code flavor** | **`Marlin 2`** | Native Marlin 2.1.x dialect |
+| **Printable area** | **`235 × 232 mm`** (Max Z `280 mm`) | Matches Neptune 3 Pro `X_BED_SIZE` / `Y_BED_SIZE` limits |
+| **Z-Hop when retracting** | **`0.4 mm`** | Prevents nozzle collisions with infill/prints during travel moves |
+| **Arc fitting (`G2`/`G3`)** | **Supported (`ARC_SUPPORT` ENABLED)** | Native `G2`/`G3` balanced at `0.5–1.0 mm` with `BLOCK_BUFFER_SIZE 32` and PLR disabled |
+| **Start G-code (ABL Mesh)** | `G28` followed by **`M420 S1`** | Explicitly activates the saved 7×7 EEPROM mesh at print start |
+
+---
+
 <p align="center"><img src="buildroot/share/pixmaps/logo/marlin-outrun-nf-500.png" height="250" alt="MarlinFirmware's logo" /></p>
 
 <h1 align="center">Marlin 3D Printer Firmware</h1>

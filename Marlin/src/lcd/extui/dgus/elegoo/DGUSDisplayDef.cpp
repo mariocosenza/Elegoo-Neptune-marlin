@@ -926,6 +926,124 @@
     }
   }
 
+  #if ENABLED(NEPTUNE_3_PRO) && ENABLED(AUTO_BED_LEVELING_BILINEAR)
+    // Representative 6x6 indices sampled from the internal 7x7 (49-point) bilinear mesh:
+    // preserves all corners, edges, and symmetric interior points while strictly keeping
+    // display writes within the stock 36-slot (0..35) TJC/DWIN UI layout.
+    static constexpr uint8_t kNeptune3ProLcdMap[NEPTUNE_3_PRO_LCD_GRID_X] = {
+      #if GRID_MAX_POINTS_X >= 7
+        0, 1, 2, 4, 5, 6
+      #else
+        0, 1, 2, 3, 4, 5
+      #endif
+    };
+
+    static bool RTS_MapMeshToLcd36(const uint8_t mx, const uint8_t my, uint8_t &lcd_slot)
+    {
+      int8_t dx = -1, dy = -1;
+      for (uint8_t i = 0; i < NEPTUNE_3_PRO_LCD_GRID_X; i++) {
+        if (kNeptune3ProLcdMap[i] == mx) { dx = i; break; }
+      }
+      for (uint8_t j = 0; j < NEPTUNE_3_PRO_LCD_GRID_Y; j++) {
+        if (kNeptune3ProLcdMap[j] == my) { dy = j; break; }
+      }
+      if (dx < 0 || dy < 0) return false;
+
+      // Match the stock 6x6 zigzag screen layout (6 rows: row 0 right-to-left, row 1 left-to-right, ...)
+      const uint8_t col_in_row = (dy & 1) ? (uint8_t)dx : (uint8_t)((NEPTUNE_3_PRO_LCD_GRID_X - 1) - dx);
+      const uint8_t slot = (uint8_t)(dy * NEPTUNE_3_PRO_LCD_GRID_X + col_in_row);
+      if (slot >= NEPTUNE_3_PRO_LCD_GRID_POINTS) return false;
+      lcd_slot = slot;
+      return true;
+    }
+  #endif
+
+  void RTSSHOW::RTS_SendProbePoint(uint8_t mx, uint8_t my, float z)
+  {
+    #if ENABLED(NEPTUNE_3_PRO) && ENABLED(AUTO_BED_LEVELING_BILINEAR)
+      uint8_t slot = 0;
+      if (!RTS_MapMeshToLcd36(mx, my, slot)) return;
+      if (slot >= NEPTUNE_3_PRO_LCD_GRID_POINTS) return;
+
+      RTS_SndData(slot + 1, AUTO_BED_LEVEL_ICON_VP);
+      #if ENABLED(TJC_AVAILABLE)
+        char tjc_buf[32] = {0};
+        sprintf(tjc_buf, "leveling_36.q%d.picc=167", (int)slot);
+        LCD_SERIAL_2.printf(tjc_buf);
+        LCD_SERIAL_2.printf("\xff\xff\xff");
+        LCD_SERIAL_2.printf("leveling_36.tm0.en=1");
+        LCD_SERIAL_2.printf("\xff\xff\xff");
+      #endif
+
+      RTS_SndData(z * 1000, AUTO_BED_LEVEL_1POINT_VP + slot * 2);
+      #if ENABLED(TJC_AVAILABLE)
+        char val_buf[32] = {0};
+        sprintf(val_buf, "leveldata_36.x%d.val=%d", (int)slot, (int)(z * 100));
+        LCD_SERIAL_2.printf(val_buf);
+        LCD_SERIAL_2.printf("\xff\xff\xff");
+      #endif
+    #else
+      UNUSED(mx); UNUSED(my); UNUSED(z);
+    #endif
+  }
+
+  void RTSSHOW::RTS_SendBedMeshToLcd()
+  {
+    #if ENABLED(AUTO_BED_LEVELING_BILINEAR)
+      #if ENABLED(NEPTUNE_3_PRO)
+        for (uint8_t dy = 0; dy < NEPTUNE_3_PRO_LCD_GRID_Y; dy++) {
+          const uint8_t my = kNeptune3ProLcdMap[dy];
+          for (uint8_t dx = 0; dx < NEPTUNE_3_PRO_LCD_GRID_X; dx++) {
+            const uint8_t mx = kNeptune3ProLcdMap[dx];
+            const uint8_t col_in_row = (dy & 1) ? dx : (uint8_t)((NEPTUNE_3_PRO_LCD_GRID_X - 1) - dx);
+            const uint8_t slot = (uint8_t)(dy * NEPTUNE_3_PRO_LCD_GRID_X + col_in_row);
+            if (slot >= NEPTUNE_3_PRO_LCD_GRID_POINTS) continue;
+
+            const float z_val = bedlevel.z_values[mx][my];
+            #if ENABLED(RTS_AVAILABLE)
+              RTS_SndData(z_val * 1000, AUTO_BED_LEVEL_1POINT_VP + slot * 2);
+            #endif
+            #if ENABLED(TJC_AVAILABLE)
+              char val_buf[32] = {0};
+              sprintf(val_buf, "leveldata_36.x%d.val=%d", (int)slot, (int)(z_val * 100));
+              LCD_SERIAL_2.printf(val_buf);
+              LCD_SERIAL_2.printf("\xff\xff\xff");
+            #endif
+          }
+        }
+      #else
+        bool zig = (GRID_MAX_POINTS_Y & 1);
+        int8_t inStart, inStop, inInc, mesh_slot = 0;
+        for (int y = 0; y < GRID_MAX_POINTS_Y; y++)
+        {
+          if (zig) { inStart = 0; inStop = GRID_MAX_POINTS_X; inInc = 1; }
+          else     { inStart = GRID_MAX_POINTS_X - 1; inStop = -1; inInc = -1; }
+          zig ^= true;
+          for (int x = inStart; x != inStop; x += inInc)
+          {
+            #if ENABLED(RTS_AVAILABLE)
+              RTS_SndData(bedlevel.z_values[x][y] * 1000, AUTO_BED_LEVEL_1POINT_VP + mesh_slot * 2);
+            #endif
+            #if ENABLED(TJC_AVAILABLE)
+              #if ENABLED(NEPTUNE_3_PLUS)
+                char val_buf[32] = {0};
+                sprintf(val_buf, "aux49_data.x%d.val=%d", mesh_slot, (int)(bedlevel.z_values[x][y] * 100));
+                LCD_SERIAL_2.printf(val_buf);
+                LCD_SERIAL_2.printf("\xff\xff\xff");
+              #elif ENABLED(NEPTUNE_3_MAX)
+                char val_buf[32] = {0};
+                sprintf(val_buf, "aux63_data.x%d.val=%d", mesh_slot, (int)(bedlevel.z_values[x][y] * 100));
+                LCD_SERIAL_2.printf(val_buf);
+                LCD_SERIAL_2.printf("\xff\xff\xff");
+              #endif
+            #endif
+            mesh_slot++;
+          }
+        }
+      #endif
+    #endif
+  }
+
   void RTSSHOW::RTS_Init()
   {
     AxisUnitMode = 1;
@@ -964,66 +1082,10 @@
     #endif
 
     #if ENABLED(AUTO_BED_LEVELING_BILINEAR)
-      //bool zig = true;
-      //bool zig = false;
-
-      bool zig = (GRID_MAX_POINTS_Y & 1);
-
-      int8_t inStart, inStop, inInc, showcount;
-      showcount = 0;
       #if ENABLED(EEPROM_SETTINGS)
         settings.load();
+        RTS_SendBedMeshToLcd();
       #endif
-      for (int y = 0; y < GRID_MAX_POINTS_Y; y++)
-      {
-        // away from origin
-        if (zig)
-        {
-          inStart = 0;
-          inStop = GRID_MAX_POINTS_X;
-          inInc = 1;
-        }
-        else
-        {
-          // towards origin
-          inStart = GRID_MAX_POINTS_X - 1;
-          inStop = -1;
-          inInc  = -1;
-        }
-        zig ^= true;
-        for (int x = inStart; x != inStop; x += inInc)
-        {
-          #if ENABLED(EEPROM_SETTINGS)
-            #if ENABLED(RTS_AVAILABLE)
-              RTS_SndData(bedlevel.z_values[x][y] * 1000, AUTO_BED_LEVEL_1POINT_VP + showcount * 2);
-            #endif
-
-            #if ENABLED(TJC_AVAILABLE)
-              #if ENABLED(NEPTUNE_3_PLUS)
-                char temp[32] = {0};
-                //sprintf(temp, "leveldata_49.x%d.val=%d",showcount,(int)(bedlevel.z_values[x][y]*100)); //显示数据
-                sprintf(temp, "aux49_data.x%d.val=%d",showcount,(int)(bedlevel.z_values[x][y]*100)); //显示数据
-                LCD_SERIAL_2.printf(temp);
-                LCD_SERIAL_2.printf("\xff\xff\xff");
-              #elif ENABLED(NEPTUNE_3_MAX)
-                char temp[32] = {0};
-                //sprintf(temp, "leveldata_64.x%d.val=%d",showcount,(int)(bedlevel.z_values[x][y]*100)); //显示数据
-                //sprintf(temp, "aux64_data.x%d.val=%d",showcount,(int)(bedlevel.z_values[x][y]*100)); //显示数据
-                sprintf(temp, "aux63_data.x%d.val=%d",showcount,(int)(bedlevel.z_values[x][y]*100)); //显示数据
-                LCD_SERIAL_2.printf(temp);
-                LCD_SERIAL_2.printf("\xff\xff\xff");              
-              #elif ENABLED(NEPTUNE_3_PRO)
-                char temp[32] = {0};
-                sprintf(temp, "leveldata_36.x%d.val=%d",(int)showcount,(int)(bedlevel.z_values[x][y]*100)); //显示数据
-                LCD_SERIAL_2.printf(temp);
-                LCD_SERIAL_2.printf("\xff\xff\xff");
-              #endif
-            #endif
-
-            showcount++;
-          #endif
-        }
-      }
       queue.enqueue_now_P(PSTR("M420 S1"));
     #endif
     last_zoffset = zprobe_zoffset = probe.offset.z;
@@ -1240,6 +1302,14 @@
    
     if(ms > next_rts_update_ms)
     {
+      // Avoid starving planner.buffer_line() during dense arc/micro-segment bursts:
+      // defer periodic DWIN/TJC serial telemetry briefly when the planner queue is low.
+      if (!flag_power_on && marlin.printJobOngoing() && planner.has_blocks_queued()
+          && planner.movesplanned() < (BLOCK_BUFFER_SIZE / 2)
+          && (ms - next_rts_update_ms) < 1000UL) {
+        return;
+      }
+
       #if ENABLED(POWER_LOSS_RECOVERY)
         if(flag_power_on)
         {
@@ -1564,6 +1634,7 @@
           {
             rtscheck.RTS_SndData(count_startprogress, START1_PROCESS_ICON_VP);
             delay(30);
+            TERN_(USE_WATCHDOG, hal.watchdog_refresh());
           }
           rtscheck.RTS_SndData(StartSoundSet, SoundAddr);
           power_off_type_yes = 1;
@@ -1599,6 +1670,8 @@
             LCD_SERIAL_2.printf("page main");
             LCD_SERIAL_2.printf("\xff\xff\xff");
 
+            LCD_SERIAL_2.printf("multiset.plrbutton.val=0");
+            LCD_SERIAL_2.printf("\xff\xff\xff");
           #endif
 
           #if ENABLED(TJC_AVAILABLE)
@@ -2340,6 +2413,23 @@
     #endif    
   }
 
+  #if ENABLED(EEPROM_SETTINGS)
+    static bool RTS_SaveSettingsVerified(FSTR_P const context)
+    {
+      #if ENABLED(DEBUG_EEPROM_READWRITE_EXTRA)
+        SERIAL_ECHOLNPGM("Saving settings from lcd (", context, ")");
+      #endif
+      const bool saved = settings.save();
+      if (saved) {
+        SERIAL_ECHO_MSG("EEPROM save OK (", context, ")");
+      }
+      else {
+        SERIAL_ERROR_MSG("EEPROM save FAILED (", context, ")");
+      }
+      return saved;
+    }
+  #endif
+
   void RTS_AutoBedLevelPage()
   {
     if(waitway == 3)
@@ -2348,6 +2438,22 @@
 
       #if ENABLED(RTS_AVAILABLE)
         rtscheck.RTS_SndData(ExchangePageBase + 22, ExchangepageAddr);
+      #endif
+
+      bool eeprom_saved = true;
+      #if ENABLED(EEPROM_SETTINGS)
+        #if HAS_LEVELING
+          if (leveling_is_valid()) {
+            rtscheck.RTS_SendBedMeshToLcd();
+            eeprom_saved = RTS_SaveSettingsVerified(F("ABL"));
+          }
+          else {
+            eeprom_saved = false;
+            SERIAL_ERROR_MSG("ABL mesh invalid, skipping EEPROM save");
+          }
+        #else
+          eeprom_saved = RTS_SaveSettingsVerified(F("ABL"));
+        #endif
       #endif
 
       #if ENABLED(TJC_AVAILABLE)
@@ -2376,8 +2482,16 @@
         LCD_SERIAL_2.printf("leveling.tm0.en=0");
         LCD_SERIAL_2.printf("\xff\xff\xff");
 
-        LCD_SERIAL_2.printf("page warn_zoffset");
-        LCD_SERIAL_2.printf("\xff\xff\xff");               
+        if (eeprom_saved) {
+          LCD_SERIAL_2.printf("page warn_zoffset");
+          LCD_SERIAL_2.printf("\xff\xff\xff");
+        }
+        else {
+          LCD_SERIAL_2.printf("page err_sdwrite");
+          LCD_SERIAL_2.printf("\xff\xff\xff");
+        }
+      #else
+        UNUSED(eeprom_saved);
       #endif
     }
   }
@@ -5373,10 +5487,12 @@
         {
           Update_Time_Value = RTS_UPDATE_VALUE;
           #if ENABLED(EEPROM_SETTINGS)
-          #if ENABLED(DEBUG_EEPROM_READWRITE_EXTRA)
-          SERIAL_ECHOLNPGM("Saving settings from lcd " STRINGIFY(__LINE__));
-          #endif
-            settings.save();
+            if (!RTS_SaveSettingsVerified(F("Z-offset"))) {
+              #if ENABLED(TJC_AVAILABLE)
+                LCD_SERIAL_2.printf("page err_sdwrite");
+                LCD_SERIAL_2.printf("\xff\xff\xff");
+              #endif
+            }
           #endif
           queue.enqueue_now_P(PSTR("G1 F1000 Z15.0"));
         }
@@ -5621,6 +5737,8 @@
             waitway = 3;
             RTS_SndData(1, AUTO_BED_LEVEL_ICON_VP);
             RTS_SndData(ExchangePageBase + 38, ExchangepageAddr);
+            // G29 executes asynchronously from the queue; upon completion it calls
+            // RTS_AutoBedLevelPage() (waitway == 3), which verifies the mesh and saves it to EEPROM.
             queue.enqueue_now_P(PSTR("G29"));
             planner.synchronize();
             // Move to 0.1mm from the bed, to offset the 5mm from EVENT_GCODE_AFTER_G29
@@ -5909,10 +6027,12 @@
         else if(recdat.data[0] == 0x15)
         {
           #if ENABLED(EEPROM_SETTINGS)
-          #if ENABLED(DEBUG_EEPROM_READWRITE_EXTRA)
-          SERIAL_ECHOLNPGM("Saving settings from lcd " STRINGIFY(__LINE__));
-          #endif
-            settings.save();
+            if (!RTS_SaveSettingsVerified(F("Level"))) {
+              #if ENABLED(TJC_AVAILABLE)
+                LCD_SERIAL_2.printf("page err_sdwrite");
+                LCD_SERIAL_2.printf("\xff\xff\xff");
+              #endif
+            }
           #endif
         }
         else if(recdat.data[0] == 0x16) //printpause恢复页面后获取一次信息

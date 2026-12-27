@@ -77,9 +77,7 @@
     #define NO_AUTO_ASSIGN_WARNING  // suppress warning for auto-assigning LCD serial port
     
     #if NONE(NEPTUNE_3_PRO, NEPTUNE_3_PLUS, NEPTUNE_3_MAX)
-      //#define NEPTUNE_3_PRO      1
-      #define NEPTUNE_3_PLUS   1
-      //#define NEPTUNE_3_MAX    1
+      #define NEPTUNE_3_PRO 1
     #endif
   #endif
 #endif
@@ -2367,7 +2365,7 @@
 
   // Set the number of grid points per dimension.
   #if NEPTUNE_3_PRO
-    #define GRID_MAX_POINTS_X 6
+    #define GRID_MAX_POINTS_X 7
     #define GRID_MAX_POINTS_Y GRID_MAX_POINTS_X
   #elif NEPTUNE_3_PLUS
     #define GRID_MAX_POINTS_X 7
@@ -2411,7 +2409,7 @@
 
   #define MESH_INSET 1              // Set Mesh bounds as an inset region of the bed
   #if NEPTUNE_3_PRO
-    #define GRID_MAX_POINTS_X 6
+    #define GRID_MAX_POINTS_X 7
     #define GRID_MAX_POINTS_Y GRID_MAX_POINTS_X
   #elif NEPTUNE_3_PLUS
     #define GRID_MAX_POINTS_X 7
@@ -2710,11 +2708,11 @@
 
 #if ENABLED(NOZZLE_PARK_FEATURE)
   // Specify a park position as { X, Y, Z_raise }
-  #define NOZZLE_PARK_POINT { (X_MIN_POS + 10), (Y_MIN_POS + 10), 20 }
+  #define NOZZLE_PARK_POINT { 10, 10, 15 }
   #define NOZZLE_PARK_MOVE          0   // Park motion: 0 = XY Move, 1 = X Only, 2 = Y Only, 3 = X before Y, 4 = Y before X
-  #define NOZZLE_PARK_Z_RAISE_MIN   2   // (mm) Always raise Z by at least this distance
+  #define NOZZLE_PARK_Z_RAISE_MIN  15   // (mm) Always raise Z by at least this distance
   #define NOZZLE_PARK_XY_FEEDRATE 100   // (mm/s) X and Y axes feedrate (also used for delta Z axis)
-  #define NOZZLE_PARK_Z_FEEDRATE    30   // (mm/s) Z axis feedrate (not used for delta printers)
+  #define NOZZLE_PARK_Z_FEEDRATE   30   // (mm/s) Z axis feedrate (not used for delta printers)
 #endif
 
 /**
@@ -2896,7 +2894,7 @@
  * Use CRC checks and retries on the SD communication.
  */
 #if ENABLED(SDSUPPORT)
-  //#define SD_CHECK_AND_RETRY
+  #define SD_CHECK_AND_RETRY
 #endif
 
 // @section interface
