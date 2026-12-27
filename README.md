@@ -21,7 +21,7 @@ Dedicated, high-efficiency Marlin 2.1.x firmware for the **Elegoo Neptune 3 Pro*
   - **`POWER_LOSS_RECOVERY` disabled** + **`SD_CHECK_AND_RETRY` enabled** + planner-priority DWIN telemetry deferral (`115200` bps) for zero SD SPI stutters and zero perimeter blobs.
 - **Safety, Live Z-Offset & Host Integration:** `BABYSTEPPING` + `BABYSTEP_ZPROBE_OFFSET` + `BABYSTEP_ALWAYS_AVAILABLE` (live sync with `M851 Z`), `PARK_HEAD_ON_PAUSE` (`X10 Y10 Z+15 mm`, Direct Drive `70 mm` unload/load), `HOST_ACTION_COMMANDS` + `HOST_PROMPT_SUPPORT`.
 - **Verified Memory Footprint (`MKS_E3_V2` / `STM32F401RC`):**
-  - **Flash (ELF):** **`92.3%`** (`211,624 / 229,376` bytes; `.bin` `212,128` bytes = **`92.48%`**, `17,248` bytes free — limit `≤ 96%`)
+  - **Flash (ELF):** **`92.3%`** (`211,760 / 229,376` bytes; `.bin` `212,264` bytes = **`92.54%`**, `17,112` bytes free — limit `≤ 96%`)
   - **RAM:** **`42.8%`** (`28,064 / 65,536` bytes — limit `≤ 85%`)
 
 ---
@@ -46,8 +46,8 @@ Run the 5 `.gcode` files extracted from **`Neptune-3-Pro-Firmware`** in order af
 
 1. **`01_reset_eeprom.gcode` — EEPROM Initialization & Calibrated FTMotion / LA Activation:**
    - Runs `M502` (loads factory defaults with calibrated `X = 48.0 Hz`, `Y = 39.0 Hz`, `K = 0.075`), enables **`FT_MOTION` (`POLY5`)** with `M493 S1`, explicitly confirms the calibrated ZV shaper frequencies (`M493 X C1 A48.0 I0.1`, `M493 Y C1 A39.0 I0.1`) and Direct Drive Linear Advance (`M900 K0.075`), saves to EEPROM (`M500`), and prints full serial verification (`M503`).
-2. **`02_thermal_autotune_mpc_pid.gcode` — MPC Hotend & PID Bed Autotune:**
-   - Positions the nozzle at bed center (`Z = 1 mm`), sets part cooling to 100% (`M106 S255`), runs **`M306 T`** (MPC hotend model calibration), then turns the fan off and runs **`M303 E-1 S60 C8 U1`** (60 °C bed PID calibration), saving everything with `M500`.
+2. **`02_thermal_autotune_mpc_pid.gcode` — PID Bed (60 °C) & MPC Hotend (210 °C) Autotune:**
+   - First runs **`M303 E-1 S60 C8 U1`** (60 °C bed PID calibration) and immediately saves (`M500`), then runs `M106 S255` + **`M306 E0 S210 T`** (non-interactive MPC hotend calibration targeting 210 °C with bounded ambient stabilization timeout), turns off the fan (`M107`), saves (`M500`), cools down, and beeps (`M300 S1200 P250`).
 3. **Mandatory Hot-Bed 7×7 ABL (60 °C / 140 °C) & Z-Offset Save (Touchscreen):**
    - Preheat the bed to **60 °C** (wait 5–10 min for thermal soak; nozzle is held at **140 °C** by `PREHEAT_BEFORE_LEVELING`), clean the nozzle tip, and start **Level** (`G29`).
    - All **49 points (7×7, 3 probes per point)** are probed and automatically saved & verified to EEPROM; then tune Z-Offset with paper (`Z = 0.1 mm`) and tap **Back / Save**.

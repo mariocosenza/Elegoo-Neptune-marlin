@@ -1110,7 +1110,10 @@ void Temperature::factory_reset() {
 
   Temperature::MPC_autotuner::MeasurementState Temperature::MPC_autotuner::measure_ambient_temp() {
     init_timers();
-    const millis_t test_interval_ms = 10000UL;
+    const millis_t start_time_ms = curr_time_ms;
+    constexpr millis_t test_interval_ms = 10000UL,
+                       cool_timeout_ms  = 45000UL,   // Bounded wait once hotend is below 60C
+                       hard_timeout_ms  = 180000UL;  // Absolute safety cap against infinite wait
     millis_t next_test_ms = curr_time_ms + test_interval_ms;
     ambient_temp = current_temp = degHotend(e);
 
@@ -1118,7 +1121,12 @@ void Temperature::factory_reset() {
       if (housekeeping() == CANCELLED) return CANCELLED;
 
       if (ELAPSED(curr_time_ms, next_test_ms)) {
-        if (current_temp >= ambient_temp) {
+        const millis_t elapsed = curr_time_ms - start_time_ms;
+        // Allow a small 0.15C steady-state tolerance and bounded timeouts so ADC noise
+        // or a cooling bed beneath the nozzle never stalls M306 indefinitely.
+        if (current_temp >= ambient_temp - 0.15f
+            || (current_temp < 60.0f && elapsed >= cool_timeout_ms)
+            || elapsed >= hard_timeout_ms) {
           ambient_temp = (ambient_temp + current_temp) * 0.5f;
           break;
         }
@@ -1136,7 +1144,7 @@ void Temperature::factory_reset() {
     return SUCCESS;
   }
 
-  Temperature::MPC_autotuner::MeasurementState Temperature::MPC_autotuner::measure_heatup() {
+  Temperature::MPC_autotuner::MeasurementState Temperature::MPC_autotuner::measure_heatup(const celsius_float_t target_temp/*=200.0f*/) {
     init_timers();
     constexpr millis_t test_interval_ms = 1000UL;
     millis_t next_test_time_ms = curr_time_ms + test_interval_ms;
@@ -1148,7 +1156,7 @@ void Temperature::factory_reset() {
     sample_distance = 1;
     t1_time = 0;
 
-    hotend.target = 200.0f;   // So M105 looks nice
+    hotend.target = target_temp; // So M105 looks nice
     hotend.soft_pwm_amount = (MPC_MAX) >> 1;
 
     // Initialise rate of change to steady state at current time
@@ -1179,7 +1187,7 @@ void Temperature::factory_reset() {
 
           next_test_time_ms += test_interval_ms;
         }
-        else if (current_temp < 200.0f) {
+        else if (current_temp < target_temp) {
           // Second regime (after 100deg) measure 3 points to determine asymptotic temperature
 
           // If there are too many samples, space them more widely
@@ -1196,7 +1204,7 @@ void Temperature::factory_reset() {
           next_test_time_ms += test_interval_ms * sample_distance;
         }
         else {
-          // Third regime (after 200deg) finished gathering data so finish
+          // Third regime (after target_temp) finished gathering data so finish
           break;
         }
       }
@@ -1312,7 +1320,7 @@ void Temperature::factory_reset() {
     return MeasurementState::SUCCESS;
   }
 
-  void Temperature::MPC_autotune(const uint8_t e, MPCTuningType tuning_type=AUTO) {
+  void Temperature::MPC_autotune(const uint8_t e, MPCTuningType tuning_type/*=AUTO*/, const celsius_float_t target_temp/*=200.0f*/) {
     SERIAL_ECHOLNPGM(STR_MPC_AUTOTUNE_START, e);
 
     MPC_autotuner tuner(e);
@@ -1343,11 +1351,11 @@ void Temperature::factory_reset() {
       planner.sync_fan_speeds(fan_speed);
     #endif
 
-    // Heat to 200 degrees
+    // Heat to target temperature (default 200C, or explicit S>=150C from M306)
     SERIAL_ECHOLNPGM(STR_MPC_HEATING_PAST_200);
     LCD_ALERTMESSAGE(MSG_MPC_HEATING_PAST_200);
 
-    if (tuner.measure_heatup() != MPC_autotuner::MeasurementState::SUCCESS) return;
+    if (tuner.measure_heatup(target_temp) != MPC_autotuner::MeasurementState::SUCCESS) return;
 
     // Calculate physical constants from three equally-spaced samples
     const float t1 = tuner.get_sample_1_temp(),

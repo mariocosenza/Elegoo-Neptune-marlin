@@ -225,6 +225,12 @@ def check_static_config() -> list[tuple[str, bool, str]]:
     )
 
     # 4. Thermal Control & Heat Creep Prevention
+    temp_cpp = strip_comments(
+        (REPO_ROOT / "Marlin" / "src" / "module" / "temperature.cpp").read_text(encoding="utf-8", errors="ignore")
+    )
+    m306_cpp = strip_comments(
+        (REPO_ROOT / "Marlin" / "src" / "gcode" / "temp" / "M306.cpp").read_text(encoding="utf-8", errors="ignore")
+    )
     check(
         "MPCTEMP (40W + Fan + Autotune + Menu) & PIDTEMPBED",
         has_define(cfg, "MPCTEMP")
@@ -235,6 +241,13 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         and re.search(r"#\s*define\s+MPC_HEATER_POWER\s*\{\s*40\.0f\s*\}", cfg) is not None
         and has_define(cfg, "PIDTEMPBED"),
         "MPCTEMP (40W, fan, autotune, edit menu) + PIDTEMPBED active",
+    )
+    check(
+        "Non-Blocking M306 MPC Autotune (Bounded Ambient Wait & S<temp>)",
+        "cool_timeout_ms" in temp_cpp
+        and "hard_timeout_ms" in temp_cpp
+        and "s_val >= 150" in m306_cpp,
+        "M306 supports explicit S>=150 target temp and bounded ambient stabilization timeout",
     )
     check(
         "Heat-Creep Auto-Fan (40°C)",
@@ -341,21 +354,22 @@ def generate_02_thermal_autotune_mpc_pid(out_dir: Path) -> Path:
     content = "\n".join(
         [
             "; =====================================================================",
-            "; Elegoo Neptune 3 Pro — 02: Thermal Autotune (MPC Hotend + PID Bed 60C)",
-            "; Runs Model Predictive Control (M306 T) on the hotend with part-cooling",
-            "; fan at 100%, then PID autotune (M303 E-1) on the bed at 60C, and saves.",
+            "; Elegoo Neptune 3 Pro — 02: Thermal Autotune (PID Bed 60C + MPC 210C)",
+            "; 1) Autotunes Heated Bed PID at 60C (M303 E-1 S60 C8 U1) & saves (M500).",
+            "; 2) Runs non-interactive Hotend MPC Autotune (M306 E0 S210 T) & saves.",
             "; =====================================================================",
             "G28 ; Home all axes",
             "G90 ; Absolute positioning",
-            "G1 X117.5 Y116.0 Z1.0 F3000 ; Position nozzle at bed center (1mm height)",
-            "M117 MPC Hotend Tune...",
-            "M106 S255 ; Part cooling fan 100% for MPC fan modeling",
-            "M306 T ; Run MPC thermal model autotune (hotend)",
-            "M107 ; Part cooling fan off",
-            "G1 Z15.0 F1800 ; Raise Z safely before bed PID tune",
+            "G1 X117.5 Y116.0 Z15.0 F3000 ; Center nozzle safely above bed",
             "M117 PID Bed 60C...",
             "M303 E-1 S60 C8 U1 ; Autotune heated bed PID at 60C (8 cycles) and apply",
-            "M500 ; Save tuned MPC & PID parameters to EEPROM",
+            "M500 ; Save tuned Bed PID values immediately to EEPROM",
+            "M140 S0 ; Turn bed off before hotend MPC tuning",
+            "M117 MPC Hotend 210C...",
+            "M106 S255 ; Part cooling fan 100% for MPC fan modeling",
+            "M306 E0 S210 T ; Run MPC hotend autotune on E0 targeting 210C (non-interactive)",
+            "M107 ; Part cooling fan off",
+            "M500 ; Save tuned MPC parameters to EEPROM",
             "M503 ; Report saved thermal parameters over serial",
             "M104 S0 ; Hotend off",
             "M140 S0 ; Bed off",

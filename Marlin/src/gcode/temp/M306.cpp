@@ -57,18 +57,21 @@ void GcodeSuite::M306() {
 
   #if ENABLED(MPC_AUTOTUNE)
     if (parser.seen_test('T')) {
-      Temperature::MPCTuningType tuning_type;
-      const uint8_t type = parser.byteval('S', 0);
-      switch (type) {
-        case 1: tuning_type = Temperature::MPCTuningType::FORCE_DIFFERENTIAL; break;
-        case 2: tuning_type = Temperature::MPCTuningType::FORCE_ASYMPTOTIC; break;
-        default: tuning_type = Temperature::MPCTuningType::AUTO; break;
+      Temperature::MPCTuningType tuning_type = Temperature::MPCTuningType::AUTO;
+      celsius_float_t target_temp = 200.0f;
+      if (parser.seenval('S')) {
+        const uint16_t s_val = parser.value_ushort();
+        if (s_val == 1)      tuning_type = Temperature::MPCTuningType::FORCE_DIFFERENTIAL;
+        else if (s_val == 2) tuning_type = Temperature::MPCTuningType::FORCE_ASYMPTOTIC;
+        else if (s_val >= 150) {
+          target_temp = constrain(float(s_val), 150.0f, float(thermalManager.hotend_max_target(e)));
+        }
       }
       if (TERN0(MPC_PTC, tuning_type == Temperature::MPCTuningType::FORCE_ASYMPTOTIC))
         SERIAL_ECHOLNPGM("Asymptotic tuning not available for PTC hotends");
       else {
         LCD_MESSAGE(MSG_MPC_AUTOTUNE);
-        thermalManager.MPC_autotune(e, tuning_type);
+        thermalManager.MPC_autotune(e, tuning_type, target_temp);
         ui.reset_status();
       }
       return;
