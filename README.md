@@ -7,22 +7,22 @@ Dedicated, high-efficiency Marlin 2.1.x firmware for the **Elegoo Neptune 3 Pro*
   - `235 × 232 mm` bed, `380` default E-steps, builds cleanly with `pio run -e MKS_E3_V2` without external `-D` flags.
   - Secondary UI languages removed (`LCD_LANGUAGE_2..5` disabled, `SelectLanguageKey` locked to English) and non-essential serial capability dumps disabled (`EXTENDED_CAPABILITIES_REPORT`, `M115_GEOMETRY_REPORT`, `AUTO_REPORT_SD_STATUS`) to maintain **>7% free Flash headroom**, while keeping **`M503`** enabled for EEPROM backup/verification.
 - **Advanced Motion & Extrusion Physics (Slicer-Managed Retraction — `FWRETRACT` Disabled):**
-  - **Factory-Calibrated `FT_MOTION` (`POLY5`) & Input Shaping:** ships pre-calibrated specifically for this Neptune 3 Pro with **`X = 48.0 Hz`**, **`Y = 39.0 Hz`**, and **`0.1` damping ratio** (`FTM_SHAPING_DEFAULT_FREQ_X/Y` and `SHAPING_FREQ_X/Y` baked into firmware defaults — zero manual frequency entry needed after `M502`).
+  - **Factory-Calibrated `FT_MOTION` (`POLY5`) & Input Shaping:** ships pre-calibrated specifically for this Neptune 3 Pro with **`X = 48.0 Hz` (`zeta = 0.10`)** for the light printhead and **`Y = 39.0 Hz` (`zeta = 0.13`)** for the moving heated bed (`FTM_SHAPING_DEFAULT_FREQ_X/Y` and `SHAPING_FREQ_X/Y` baked into firmware defaults — zero manual entry needed after `M502`).
   - **`SMOOTH_LIN_ADVANCE` + `LIN_ADVANCE` (`ADVANCE_K = 0.075`, `ADVANCE_TAU = 0.02`, `1000 Hz`):** calibrated Direct Drive K-factor (`0.075`) baked in as default, paired with a software low-pass pressure filter eliminating extrusion acceleration spikes on the Direct Drive gears in synergy with **`FT_MOTION` (`POLY5`)**.
-  - **`ADAPTIVE_STEP_SMOOTHING` + `EDGE_STEPPING`** *(Marlin 2.1.x successor to `SQUARE_WAVE_STEPPING`, safely gated via `AXIS_HAS_DEDGE`)* for ultra-smooth low-speed micro-stepping and reduced step ISR overhead.
-  - **`ARC_SUPPORT` (`G2`/`G3`, calibrated for 0.4 mm nozzle):** `MIN_ARC_SEGMENT_MM 0.2`, `MAX_ARC_SEGMENT_MM 0.5` (`< 8 µm` chord error on 4–5 mm holes), `N_ARC_CORRECTION 15`, `SLOWDOWN` (`SLOWDOWN_DIVISOR 2`), `MIN_STEPS_PER_SEGMENT 8`, `NO_WORKSPACE_OFFSETS`, and enlarged buffers (`BLOCK_BUFFER_SIZE 32`, `BUFSIZE 16`, `RX_BUFFER_SIZE 256`, `TX_BUFFER_SIZE 64`).
+  - **Crisp Corners & Safe Kinematic Caps:** `JUNCTION_DEVIATION_MM 0.020` for sharp 90° exterior corners, `DEFAULT_MAX_ACCELERATION { 2500, 2500, 100, 1000 }` (`E ≤ 1000 mm/s²` protects Direct Drive gears), `DEFAULT_MAX_FEEDRATE { 250, 250, 10, 45 }`, plus **`ADAPTIVE_STEP_SMOOTHING` + `EDGE_STEPPING`** *(Marlin 2.1.x successor to `SQUARE_WAVE_STEPPING`, safely gated via `AXIS_HAS_DEDGE`)*.
+  - **`ARC_SUPPORT` (`G2`/`G3`, calibrated for 0.4 mm nozzle):** `MIN_ARC_SEGMENT_MM 0.2`, `MAX_ARC_SEGMENT_MM 0.5` (`< 8 µm` chord error on 4–5 mm holes), `MIN_CIRCLE_SEGMENTS 20` (accurate M2/M3 holes), `N_ARC_CORRECTION 15`, `SLOWDOWN` (`SLOWDOWN_DIVISOR 2`), `MIN_STEPS_PER_SEGMENT 8`, `NO_WORKSPACE_OFFSETS`, and enlarged buffers (`BLOCK_BUFFER_SIZE 32`, `BUFSIZE 16`, `RX_BUFFER_SIZE 256`, `TX_BUFFER_SIZE 64`).
   - **`FAST_PWM_FAN` (`TIM3_CH2` / `PA7` @ `1000 Hz`):** conflict-free hardware PWM (separate from `STEP_TIMER TIM9` and `TEMP_TIMER TIM10`) for smoother, quieter part-cooling fan control.
-- **Thermal Control & Heat-Creep Prevention:**
+- **Thermal Control & Stock PTFE Heatbreak Protection:**
   - **`MPCTEMP` (Model Predictive Control)** on the hotend (`MPC_HEATER_POWER { 40.0f }`, `MPC_INCLUDE_FAN`, `MPC_AUTOTUNE`, `MPC_EDIT_MENU`) + **`PIDTEMPBED`** on the heated bed.
-  - **`EXTRUDER_AUTO_FAN_TEMPERATURE 40 °C`** to trigger the heatsink fan earlier and prevent PTFE heat creep.
+  - **`HEATER_0_MAXTEMP 260 °C`** (protects the stock internal PTFE liner from thermal degradation) + **`EXTRUDER_AUTO_FAN_TEMPERATURE 40 °C`** to prevent PTFE heat creep.
 - **High-Precision 7×7 ABL (49 Points) + Stock 6×6 Display + Zero SD Stutter:**
   - **`GRID_MAX_POINTS_X/Y = 7`** (49 real bilinear mesh points) with **`MULTIPLE_PROBING = 3`** (`Z_CLEARANCE_BETWEEN_PROBES 3.0 mm`, `Z_CLEARANCE_MULTI_PROBE 1.5 mm`) and hot-bed ABL preheat (`60 °C` bed / `140 °C` nozzle).
   - Safe 7×7 → 6×6 downsampling (`[0, 1, 2, 4, 5, 6]`) strictly bounded to the 36 VP/TJC slots (`0..35`) of the stock touchscreen (**no screen firmware flash required**), plus automatic verified EEPROM persistence (`settings.save()`) with serial + TJC error feedback.
   - **`POWER_LOSS_RECOVERY` disabled** + **`SD_SPI_SPEED SPI_FULL_SPEED`** + **`SD_CHECK_AND_RETRY`** + **`FILAMENT_RUNOUT_DISTANCE_MM 7`** (eliminates false vibration triggers) + planner-priority DWIN telemetry deferral (`115200` bps).
 - **Real Slicer Progress (`M73`), Safety & Host Integration:** `SET_PROGRESS_MANUALLY` + `SET_PROGRESS_PERCENT` + `SET_REMAINING_TIME` + `SHOW_REMAINING_TIME` wired directly to the stock DWIN display, `BABYSTEPPING` + `BABYSTEP_ZPROBE_OFFSET` + `BABYSTEP_ALWAYS_AVAILABLE` (live sync with `M851 Z`), `PARK_HEAD_ON_PAUSE` (`X10 Y10 Z+15 mm`, Direct Drive `70 mm` unload/load), `HOST_ACTION_COMMANDS` + `HOST_PROMPT_SUPPORT`.
 - **Verified Memory Footprint (`MKS_E3_V2` / `STM32F401RC`):**
-  - **Flash (ELF):** **`92.5%`** (`212,252 / 229,376` bytes; `.bin` `212,756` bytes = **`92.75%`**, `16,620` bytes free — limit `≤ 96%`)
-  - **RAM:** **`43.6%`** (`28,576 / 65,536` bytes — limit `≤ 85%`)
+  - **Flash (ELF):** **`92.5%`** (`212,212 / 229,376` bytes; `.bin` `212,716` bytes = **`92.74%`**, `16,660` bytes free — limit `≤ 96%`)
+  - **RAM:** **`42.8%`** (`28,060 / 65,536` bytes — limit `≤ 85%`)
 
 ---
 
@@ -45,7 +45,7 @@ Dedicated, high-efficiency Marlin 2.1.x firmware for the **Elegoo Neptune 3 Pro*
 Run the 5 `.gcode` files extracted from **`Neptune-3-Pro-Firmware`** in order after flashing:
 
 1. **`01_reset_eeprom.gcode` — EEPROM Initialization & Calibrated FTMotion / LA Activation:**
-   - Runs `M502` (loads factory defaults with calibrated `X = 48.0 Hz`, `Y = 39.0 Hz`, `K = 0.075`), enables **`FT_MOTION` (`POLY5`)** with `M493 S1`, explicitly confirms the calibrated ZV shaper frequencies (`M493 X C1 A48.0 I0.1`, `M493 Y C1 A39.0 I0.1`) and Direct Drive Linear Advance (`M900 K0.075`), saves to EEPROM (`M500`), and prints full serial verification (`M503`).
+   - Runs `M502` (loads factory defaults with calibrated `X = 48.0 Hz / 0.10`, `Y = 39.0 Hz / 0.13`, `K = 0.075`), enables **`FT_MOTION` (`POLY5`)** with `M493 S1`, explicitly confirms the calibrated ZV shaper parameters (`M493 X C1 A48.0 I0.10`, `M493 Y C1 A39.0 I0.13`) and Direct Drive Linear Advance (`M900 K0.075`), saves to EEPROM (`M500`), and prints full serial verification (`M503`).
 2. **`02_thermal_autotune_mpc_pid.gcode` — PID Bed (60 °C) & MPC Hotend (210 °C) Autotune:**
    - First runs **`M303 E-1 S60 C8 U1`** (60 °C bed PID calibration) and immediately saves (`M500`), then runs `M106 S255` + **`M306 E0 S210 T`** (non-interactive MPC hotend calibration targeting 210 °C with bounded ambient stabilization timeout), turns off the fan (`M107`), saves (`M500`), cools down, and beeps (`M300 S1200 P250`).
 3. **Mandatory Hot-Bed 7×7 ABL (60 °C / 140 °C) & Z-Offset Save (Touchscreen):**
@@ -62,15 +62,17 @@ Run the 5 `.gcode` files extracted from **`Neptune-3-Pro-Firmware`** in order af
 
 ---
 
-## 3. Recommended OrcaSlicer Settings
+## 3. Recommended OrcaSlicer Settings (Stock PTFE-Lined Heatbreak)
 
 | OrcaSlicer Parameter | Recommended Value | Notes |
 | :--- | :--- | :--- |
 | **G-code flavor** | **`Marlin 2`** | Native Marlin 2.1.x dialect |
 | **Printable area** | **`235 × 232 mm`** (Max Z `280 mm`) | Matches Neptune 3 Pro `X_BED_SIZE` / `Y_BED_SIZE` limits |
+| **Max volumetric speed** | **`12 mm³/s` (PLA) / `9 mm³/s` (PETG)** | Safe melt-zone ceiling for the stock PTFE-lined heatbreak + 0.4 mm nozzle |
+| **Outer wall / Infill speed** | **`60–75 mm/s` outer wall / `120–140 mm/s` infill** | Maximizes surface gloss & dimensional accuracy without outrunning hotend melt capacity |
 | **Retraction** | **Slicer-managed** (`0.8–1.0 mm`, `35–45 mm/s`) | `FWRETRACT` intentionally disabled; keep retraction in OrcaSlicer |
 | **Z-Hop when retracting** | **`0.4 mm`** | Prevents nozzle collisions with infill/prints during travel moves |
-| **Arc fitting (`G2`/`G3`)** | **Enabled (`ARC_SUPPORT` ON)** | Calibrated for 0.4 mm nozzle (`0.2–0.5 mm`, `N_ARC_CORRECTION 15`, `BLOCK_BUFFER_SIZE 32`, `NO_WORKSPACE_OFFSETS`, PLR off) |
+| **Arc fitting (`G2`/`G3`)** | **Enabled (`ARC_SUPPORT` ON)** | Calibrated for 0.4 mm nozzle (`0.2–0.5 mm`, `MIN_CIRCLE_SEGMENTS 20`, `N_ARC_CORRECTION 15`, `BLOCK_BUFFER_SIZE 32`, `NO_WORKSPACE_OFFSETS`, PLR off) |
 | **Supports remaining times** | **Enabled (`M73 P... R...`)** | Enable in **Printer Settings → General → Supports remaining times** so OrcaSlicer updates real progress % and remaining time on the DWIN screen |
 | **Start G-code (ABL Mesh)** | `G28` followed by **`M420 S1`** | Explicitly activates the saved 7×7 (49-point) EEPROM mesh at print start |
 

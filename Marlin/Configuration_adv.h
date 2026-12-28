@@ -1228,7 +1228,7 @@
   #else
     #define FTM_SHAPING_DEFAULT_FREQ_X   37.0f    // (Hz) Default peak frequency used by input shapers
   #endif
-  #define FTM_SHAPING_ZETA_X            0.1f    // Zeta used by input shapers for X axis
+  #define FTM_SHAPING_ZETA_X            0.10f   // Zeta used by input shapers for X axis (light printhead)
   #define FTM_SHAPING_V_TOL_X           0.05f   // Vibration tolerance used by EI input shapers for X axis
 
   #define FTM_DEFAULT_SHAPER_Y      ftMotionShaper_ZV // Default shaper mode on Y axis
@@ -1241,7 +1241,7 @@
   #else
     #define FTM_SHAPING_DEFAULT_FREQ_Y   37.0f    // (Hz) Default peak frequency used by input shapers
   #endif
-  #define FTM_SHAPING_ZETA_Y            0.1f    // Zeta used by input shapers for Y axis
+  #define FTM_SHAPING_ZETA_Y            0.13f   // Zeta used by input shapers for Y axis (moving bed inertia)
   #define FTM_SHAPING_V_TOL_Y           0.05f   // Vibration tolerance used by EI input shapers for Y axis
 
   //#define FTM_SHAPER_Z                        // Include Z shaping support
@@ -1345,7 +1345,7 @@
   #if ENABLED(INPUT_SHAPING_X)
     #if NEPTUNE_3_PRO  // Calibrated resonance frequency for this Elegoo Neptune 3 Pro
       #define SHAPING_FREQ_X  48.0        // (Hz) The default dominant resonant frequency on the X axis.
-      #define SHAPING_ZETA_X  0.1f        // Damping ratio of the X axis (range: 0.0 = no damping to 1.0 = critical damping).
+      #define SHAPING_ZETA_X  0.10f       // Damping ratio of the X axis (range: 0.0 = no damping to 1.0 = critical damping).
     #elif NEPTUNE_3_PLUS  // Calibration from vehystrix
       #define SHAPING_FREQ_X  36          // (Hz) The default dominant resonant frequency on the X axis.
       #define SHAPING_ZETA_X  0.15f       // Damping ratio of the X axis (range: 0.0 = no damping to 1.0 = critical damping).
@@ -1360,7 +1360,7 @@
   #if ENABLED(INPUT_SHAPING_Y)
     #if NEPTUNE_3_PRO  // Calibrated resonance frequency for this Elegoo Neptune 3 Pro
       #define SHAPING_FREQ_Y  39.0        // (Hz) The default dominant resonant frequency on the Y axis.
-      #define SHAPING_ZETA_Y  0.1f        // Damping ratio of the Y axis (range: 0.0 = no damping to 1.0 = critical damping).
+      #define SHAPING_ZETA_Y  0.13f       // Damping ratio of the Y axis (range: 0.0 = no damping to 1.0 = critical damping).
     #elif NEPTUNE_3_PLUS  // Calibration from vehystrix
       #define SHAPING_FREQ_Y  29.5       // (Hz) The default dominant resonant frequency on the Y axis.
       #define SHAPING_ZETA_Y  0.1f       // Damping ratio of the Y axis (range: 0.0 = no damping to 1.0 = critical damping).
@@ -2756,7 +2756,7 @@
 #if ENABLED(ARC_SUPPORT)
   #define MIN_ARC_SEGMENT_MM      0.2 // (mm) Minimum length of each arc segment (0.4 mm nozzle)
   #define MAX_ARC_SEGMENT_MM      0.5 // (mm) Maximum length of each arc segment (<8 um chord error)
-  #define MIN_CIRCLE_SEGMENTS    72   // Minimum number of segments in a complete circle
+  #define MIN_CIRCLE_SEGMENTS    20   // Minimum number of segments in a complete circle (M2/M3 hole accuracy)
   //#define ARC_SEGMENTS_PER_SEC 50   // Use the feedrate to choose the segment length
   #define N_ARC_CORRECTION       15   // Number of interpolated segments between corrections
   //#define ARC_P_CIRCLES             // Enable the 'P' parameter to specify complete circles

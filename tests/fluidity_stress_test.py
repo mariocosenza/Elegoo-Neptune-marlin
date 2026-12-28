@@ -196,14 +196,16 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         is not None
     )
     check(
-        "Calibrated FTMotion & Input Shaping (X=48 Hz, Y=39 Hz)",
+        "Calibrated FTMotion & Input Shaping (X=48Hz/0.10, Y=39Hz/0.13)",
         ftm_x_ok
         and ftm_y_ok
         and is_x_ok
         and is_y_ok
-        and has_define(adv, "FTM_SHAPING_ZETA_X", r"0\.1f")
-        and has_define(adv, "FTM_SHAPING_ZETA_Y", r"0\.1f"),
-        "Factory defaults calibrated: X=48.0 Hz, Y=39.0 Hz, damping=0.1 (POLY5)",
+        and has_define(adv, "FTM_SHAPING_ZETA_X", r"0\.10?f")
+        and has_define(adv, "FTM_SHAPING_ZETA_Y", r"0\.13f")
+        and has_define(adv, "SHAPING_ZETA_X", r"0\.10?f")
+        and has_define(adv, "SHAPING_ZETA_Y", r"0\.13f"),
+        "Factory defaults: X=48.0 Hz (zeta=0.10), Y=39.0 Hz (zeta=0.13), POLY5",
     )
     check(
         "EDGE_STEPPING (Square Wave) & ADAPTIVE_STEP_SMOOTHING",
@@ -213,13 +215,14 @@ def check_static_config() -> list[tuple[str, bool, str]]:
     )
     min_steps = get_define_int(adv, "MIN_STEPS_PER_SEGMENT")
     check(
-        "0.4mm Arc Calibration (0.2..0.5 mm, N=15) & Buffers",
+        "0.4mm Arc Calibration (0.2..0.5 mm, N=15, MinSeg=20) & Buffers",
         has_define(adv, "SLOWDOWN")
         and has_define(adv, "SLOWDOWN_DIVISOR", "2")
         and (min_steps is not None and min_steps >= 8)
         and has_define(adv, "ARC_SUPPORT")
         and has_define(adv, "MIN_ARC_SEGMENT_MM", r"0\.2")
         and has_define(adv, "MAX_ARC_SEGMENT_MM", r"0\.5")
+        and has_define(adv, "MIN_CIRCLE_SEGMENTS", "20")
         and has_define(adv, "N_ARC_CORRECTION", "15")
         and has_define(adv, "FAST_PWM_FAN")
         and has_define(adv, "BLOCK_BUFFER_SIZE", "32")
@@ -227,7 +230,34 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         and has_define(adv, "RX_BUFFER_SIZE", "256")
         and has_define(adv, "TX_BUFFER_SIZE", "64")
         and has_define(adv, "LCD_BAUDRATE", "115200"),
-        f"Arcs 0.2..0.5mm (N=15), SLOWDOWN/2, MIN_STEPS={min_steps}, BLOCK=32, BUF=16, RX=256, TX=64, FAST_PWM_FAN",
+        f"Arcs 0.2..0.5mm (N=15, MinSeg=20), SLOWDOWN/2, MIN_STEPS={min_steps}, BLOCK=32, BUF=16, RX=256, TX=64",
+    )
+    accel_match = re.search(
+        r"#\s*if\s+NEPTUNE_3_PRO\s+#\s*define\s+DEFAULT_MAX_ACCELERATION\s*\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}",
+        cfg,
+        flags=re.MULTILINE,
+    )
+    fr_match = re.search(
+        r"#\s*define\s+DEFAULT_MAX_FEEDRATE\s*\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}",
+        cfg,
+        flags=re.MULTILINE,
+    )
+    accel_vals = tuple(int(x) for x in accel_match.groups()) if accel_match else None
+    fr_vals = tuple(int(x) for x in fr_match.groups()) if fr_match else None
+    accel_ok = (
+        accel_vals is not None
+        and 2500 <= accel_vals[0] <= 3000
+        and 2500 <= accel_vals[1] <= 3000
+        and accel_vals[2] == 100
+        and accel_vals[3] <= 1000
+    )
+    fr_ok = fr_vals == (250, 250, 10, 45)
+    check(
+        "Junction Deviation (0.020) & Kinematic Caps (E<=1000)",
+        has_define(cfg, "JUNCTION_DEVIATION_MM", r"0\.020?")
+        and accel_ok
+        and fr_ok,
+        f"JUNCTION_DEVIATION_MM=0.020, MAX_ACCEL={accel_vals}, MAX_FEEDRATE={fr_vals}",
     )
     check(
         "NO_WORKSPACE_OFFSETS & Real M73 Progress/Remaining Time",
@@ -240,7 +270,7 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         "NO_WORKSPACE_OFFSETS active; M73 P/R (SET_PROGRESS_MANUALLY + SHOW_REMAINING_TIME) wired to DWIN",
     )
 
-    # 4. Thermal Control & Heat Creep Prevention
+    # 4. Thermal Control & PTFE Heat-Creep Prevention
     temp_cpp = strip_comments(
         (REPO_ROOT / "Marlin" / "src" / "module" / "temperature.cpp").read_text(encoding="utf-8", errors="ignore")
     )
@@ -265,10 +295,12 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         and "s_val >= 150" in m306_cpp,
         "M306 supports explicit S>=150 target temp and bounded ambient stabilization timeout",
     )
+    heater_maxtemp = get_define_int(cfg, "HEATER_0_MAXTEMP")
     check(
-        "Heat-Creep Auto-Fan (40°C)",
-        has_define(adv, "EXTRUDER_AUTO_FAN_TEMPERATURE", "40"),
-        "EXTRUDER_AUTO_FAN_TEMPERATURE=40°C",
+        "PTFE Thermal Protection (HEATER_0_MAXTEMP<=265 & Auto-Fan 40°C)",
+        (heater_maxtemp is not None and heater_maxtemp <= 265)
+        and has_define(adv, "EXTRUDER_AUTO_FAN_TEMPERATURE", "40"),
+        f"HEATER_0_MAXTEMP={heater_maxtemp}°C (PTFE safe), EXTRUDER_AUTO_FAN_TEMPERATURE=40°C",
     )
 
     # 5. SD Reliability, PLR Disabled, Runout Debounce, Babystepping, Park & Host
@@ -347,14 +379,14 @@ def generate_01_reset_eeprom(out_dir: Path) -> Path:
             "; =====================================================================",
             "; Elegoo Neptune 3 Pro — 01: Reset EEPROM & Enable Calibrated FTMotion",
             "; Run ONCE right after flashing a new firmware build via microSD.",
-            "; Loads factory defaults (X=48.0 Hz, Y=39.0 Hz, damping 0.1, POLY5, K=0.075),",
+            "; Loads factory defaults (X=48.0 Hz / 0.10, Y=39.0 Hz / 0.13, POLY5, K=0.075),",
             "; enables FTMotion (M493 S1) with calibrated X/Y frequencies & LA K=0.075, and saves.",
             "; =====================================================================",
             "M117 Resetting EEPROM...",
             "M502 ; Load factory defaults from firmware (X=48.0 Hz, Y=39.0 Hz, K=0.075)",
             "M493 S1 ; Enable Fixed-Time Motion (POLY5 trajectory)",
-            "M493 X C1 A48.0 I0.1 ; Set X-axis ZV input shaper to 48.0 Hz (damping 0.1)",
-            "M493 Y C1 A39.0 I0.1 ; Set Y-axis ZV input shaper to 39.0 Hz (damping 0.1)",
+            "M493 X C1 A48.0 I0.10 ; Set X-axis ZV input shaper to 48.0 Hz (damping 0.10)",
+            "M493 Y C1 A39.0 I0.13 ; Set Y-axis ZV input shaper to 39.0 Hz (damping 0.13)",
             "M900 K0.075 ; Apply calibrated Direct Drive Linear Advance K=0.075",
             "M500 ; Save all calibrated settings to EEPROM",
             "M503 ; Report active settings over serial for verification",
