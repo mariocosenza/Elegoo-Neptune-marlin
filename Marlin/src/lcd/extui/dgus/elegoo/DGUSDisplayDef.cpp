@@ -1792,8 +1792,19 @@
               }
 
               // 剩余时间
-              // Estimate remaining time every 20 seconds
+              // Use real M73 remaining time from slicer when available, else estimate every 20 seconds
               static millis_t next_remain_time_update = 0;
+              #if ENABLED(SET_REMAINING_TIME)
+                const uint32_t m73_remaining = ui.get_remaining_time();
+                if (m73_remaining > 0) {
+                  remain_time = m73_remaining;
+                  #if ENABLED(RTS_AVAILABLE)
+                    rtscheck.RTS_SndData(remain_time / 3600, PRINT_SURPLUS_TIME_HOUR_VP);
+                    rtscheck.RTS_SndData((remain_time % 3600) / 60, PRINT_SURPLUS_TIME_MIN_VP);
+                  #endif
+                }
+                else
+              #endif
               if(ELAPSED(ms, next_remain_time_update))
               {
                 if((0 == save_dual_x_carriage_mode) && (thermalManager.temp_hotend[0].celsius >= (thermalManager.temp_hotend[0].target - 5)))

@@ -213,15 +213,31 @@ def check_static_config() -> list[tuple[str, bool, str]]:
     )
     min_steps = get_define_int(adv, "MIN_STEPS_PER_SEGMENT")
     check(
-        "Planner, Arcs, Buffers & FAST_PWM_FAN",
+        "0.4mm Arc Calibration (0.2..0.5 mm, N=15) & Buffers",
         has_define(adv, "SLOWDOWN")
+        and has_define(adv, "SLOWDOWN_DIVISOR", "2")
         and (min_steps is not None and min_steps >= 8)
         and has_define(adv, "ARC_SUPPORT")
+        and has_define(adv, "MIN_ARC_SEGMENT_MM", r"0\.2")
+        and has_define(adv, "MAX_ARC_SEGMENT_MM", r"0\.5")
+        and has_define(adv, "N_ARC_CORRECTION", "15")
         and has_define(adv, "FAST_PWM_FAN")
-        and has_define(adv, "BLOCK_BUFFER_SIZE", r"(?:16|32)")
+        and has_define(adv, "BLOCK_BUFFER_SIZE", "32")
         and has_define(adv, "BUFSIZE", "16")
+        and has_define(adv, "RX_BUFFER_SIZE", "256")
+        and has_define(adv, "TX_BUFFER_SIZE", "64")
         and has_define(adv, "LCD_BAUDRATE", "115200"),
-        f"SLOWDOWN, MIN_STEPS_PER_SEGMENT={min_steps}, ARC_SUPPORT, FAST_PWM_FAN, BLOCK_BUFFER_SIZE=32",
+        f"Arcs 0.2..0.5mm (N=15), SLOWDOWN/2, MIN_STEPS={min_steps}, BLOCK=32, BUF=16, RX=256, TX=64, FAST_PWM_FAN",
+    )
+    check(
+        "NO_WORKSPACE_OFFSETS & Real M73 Progress/Remaining Time",
+        has_define(adv, "NO_WORKSPACE_OFFSETS")
+        and has_define(adv, "SET_PROGRESS_MANUALLY")
+        and has_define(adv, "SET_PROGRESS_PERCENT")
+        and has_define(adv, "SET_REMAINING_TIME")
+        and has_define(adv, "SHOW_REMAINING_TIME")
+        and "ui.get_remaining_time()" in dgus_cpp,
+        "NO_WORKSPACE_OFFSETS active; M73 P/R (SET_PROGRESS_MANUALLY + SHOW_REMAINING_TIME) wired to DWIN",
     )
 
     # 4. Thermal Control & Heat Creep Prevention
@@ -255,13 +271,15 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         "EXTRUDER_AUTO_FAN_TEMPERATURE=40°C",
     )
 
-    # 5. SD Reliability, PLR Disabled, Babystepping, Park & Host
+    # 5. SD Reliability, PLR Disabled, Runout Debounce, Babystepping, Park & Host
     check(
-        "POWER_LOSS_RECOVERY Disabled & SD_CHECK_AND_RETRY",
+        "PLR Disabled, SPI_FULL_SPEED, SD_CHECK_AND_RETRY & Runout 7mm",
         not has_define(adv, "POWER_LOSS_RECOVERY")
         and has_define(cfg, "SDSUPPORT")
-        and has_define(cfg, "SD_CHECK_AND_RETRY"),
-        "POWER_LOSS_RECOVERY disabled; SDSUPPORT + SD_CHECK_AND_RETRY active",
+        and has_define(cfg, "SD_CHECK_AND_RETRY")
+        and has_define(adv, "SD_SPI_SPEED", "SPI_FULL_SPEED")
+        and has_define(cfg, "FILAMENT_RUNOUT_DISTANCE_MM", "7"),
+        "PLR disabled; SPI_FULL_SPEED + SD_CHECK_AND_RETRY; FILAMENT_RUNOUT_DISTANCE_MM=7mm",
     )
     check(
         "Babystepping, Park on Pause & Host Prompts",

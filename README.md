@@ -10,7 +10,7 @@ Dedicated, high-efficiency Marlin 2.1.x firmware for the **Elegoo Neptune 3 Pro*
   - **Factory-Calibrated `FT_MOTION` (`POLY5`) & Input Shaping:** ships pre-calibrated specifically for this Neptune 3 Pro with **`X = 48.0 Hz`**, **`Y = 39.0 Hz`**, and **`0.1` damping ratio** (`FTM_SHAPING_DEFAULT_FREQ_X/Y` and `SHAPING_FREQ_X/Y` baked into firmware defaults — zero manual frequency entry needed after `M502`).
   - **`SMOOTH_LIN_ADVANCE` + `LIN_ADVANCE` (`ADVANCE_K = 0.075`, `ADVANCE_TAU = 0.02`, `1000 Hz`):** calibrated Direct Drive K-factor (`0.075`) baked in as default, paired with a software low-pass pressure filter eliminating extrusion acceleration spikes on the Direct Drive gears in synergy with **`FT_MOTION` (`POLY5`)**.
   - **`ADAPTIVE_STEP_SMOOTHING` + `EDGE_STEPPING`** *(Marlin 2.1.x successor to `SQUARE_WAVE_STEPPING`, safely gated via `AXIS_HAS_DEDGE`)* for ultra-smooth low-speed micro-stepping and reduced step ISR overhead.
-  - **`ARC_SUPPORT` (`G2`/`G3`, `0.5–1.0 mm`) + `SLOWDOWN` + `MIN_STEPS_PER_SEGMENT 8` + `BLOCK_BUFFER_SIZE 32`:** eliminates planner micro-stalls on high-speed arcs and Gyroid infill.
+  - **`ARC_SUPPORT` (`G2`/`G3`, calibrated for 0.4 mm nozzle):** `MIN_ARC_SEGMENT_MM 0.2`, `MAX_ARC_SEGMENT_MM 0.5` (`< 8 µm` chord error on 4–5 mm holes), `N_ARC_CORRECTION 15`, `SLOWDOWN` (`SLOWDOWN_DIVISOR 2`), `MIN_STEPS_PER_SEGMENT 8`, `NO_WORKSPACE_OFFSETS`, and enlarged buffers (`BLOCK_BUFFER_SIZE 32`, `BUFSIZE 16`, `RX_BUFFER_SIZE 256`, `TX_BUFFER_SIZE 64`).
   - **`FAST_PWM_FAN` (`TIM3_CH2` / `PA7` @ `1000 Hz`):** conflict-free hardware PWM (separate from `STEP_TIMER TIM9` and `TEMP_TIMER TIM10`) for smoother, quieter part-cooling fan control.
 - **Thermal Control & Heat-Creep Prevention:**
   - **`MPCTEMP` (Model Predictive Control)** on the hotend (`MPC_HEATER_POWER { 40.0f }`, `MPC_INCLUDE_FAN`, `MPC_AUTOTUNE`, `MPC_EDIT_MENU`) + **`PIDTEMPBED`** on the heated bed.
@@ -18,11 +18,11 @@ Dedicated, high-efficiency Marlin 2.1.x firmware for the **Elegoo Neptune 3 Pro*
 - **High-Precision 7×7 ABL (49 Points) + Stock 6×6 Display + Zero SD Stutter:**
   - **`GRID_MAX_POINTS_X/Y = 7`** (49 real bilinear mesh points) with **`MULTIPLE_PROBING = 3`** (`Z_CLEARANCE_BETWEEN_PROBES 3.0 mm`, `Z_CLEARANCE_MULTI_PROBE 1.5 mm`) and hot-bed ABL preheat (`60 °C` bed / `140 °C` nozzle).
   - Safe 7×7 → 6×6 downsampling (`[0, 1, 2, 4, 5, 6]`) strictly bounded to the 36 VP/TJC slots (`0..35`) of the stock touchscreen (**no screen firmware flash required**), plus automatic verified EEPROM persistence (`settings.save()`) with serial + TJC error feedback.
-  - **`POWER_LOSS_RECOVERY` disabled** + **`SD_CHECK_AND_RETRY` enabled** + planner-priority DWIN telemetry deferral (`115200` bps) for zero SD SPI stutters and zero perimeter blobs.
-- **Safety, Live Z-Offset & Host Integration:** `BABYSTEPPING` + `BABYSTEP_ZPROBE_OFFSET` + `BABYSTEP_ALWAYS_AVAILABLE` (live sync with `M851 Z`), `PARK_HEAD_ON_PAUSE` (`X10 Y10 Z+15 mm`, Direct Drive `70 mm` unload/load), `HOST_ACTION_COMMANDS` + `HOST_PROMPT_SUPPORT`.
+  - **`POWER_LOSS_RECOVERY` disabled** + **`SD_SPI_SPEED SPI_FULL_SPEED`** + **`SD_CHECK_AND_RETRY`** + **`FILAMENT_RUNOUT_DISTANCE_MM 7`** (eliminates false vibration triggers) + planner-priority DWIN telemetry deferral (`115200` bps).
+- **Real Slicer Progress (`M73`), Safety & Host Integration:** `SET_PROGRESS_MANUALLY` + `SET_PROGRESS_PERCENT` + `SET_REMAINING_TIME` + `SHOW_REMAINING_TIME` wired directly to the stock DWIN display, `BABYSTEPPING` + `BABYSTEP_ZPROBE_OFFSET` + `BABYSTEP_ALWAYS_AVAILABLE` (live sync with `M851 Z`), `PARK_HEAD_ON_PAUSE` (`X10 Y10 Z+15 mm`, Direct Drive `70 mm` unload/load), `HOST_ACTION_COMMANDS` + `HOST_PROMPT_SUPPORT`.
 - **Verified Memory Footprint (`MKS_E3_V2` / `STM32F401RC`):**
-  - **Flash (ELF):** **`92.3%`** (`211,760 / 229,376` bytes; `.bin` `212,264` bytes = **`92.54%`**, `17,112` bytes free — limit `≤ 96%`)
-  - **RAM:** **`42.8%`** (`28,064 / 65,536` bytes — limit `≤ 85%`)
+  - **Flash (ELF):** **`92.5%`** (`212,252 / 229,376` bytes; `.bin` `212,756` bytes = **`92.75%`**, `16,620` bytes free — limit `≤ 96%`)
+  - **RAM:** **`43.6%`** (`28,576 / 65,536` bytes — limit `≤ 85%`)
 
 ---
 
@@ -70,7 +70,8 @@ Run the 5 `.gcode` files extracted from **`Neptune-3-Pro-Firmware`** in order af
 | **Printable area** | **`235 × 232 mm`** (Max Z `280 mm`) | Matches Neptune 3 Pro `X_BED_SIZE` / `Y_BED_SIZE` limits |
 | **Retraction** | **Slicer-managed** (`0.8–1.0 mm`, `35–45 mm/s`) | `FWRETRACT` intentionally disabled; keep retraction in OrcaSlicer |
 | **Z-Hop when retracting** | **`0.4 mm`** | Prevents nozzle collisions with infill/prints during travel moves |
-| **Arc fitting (`G2`/`G3`)** | **Supported (`ARC_SUPPORT` ENABLED)** | Balanced `0.5–1.0 mm` segments, `MIN_STEPS_PER_SEGMENT 8`, `BLOCK_BUFFER_SIZE 32`, PLR off |
+| **Arc fitting (`G2`/`G3`)** | **Enabled (`ARC_SUPPORT` ON)** | Calibrated for 0.4 mm nozzle (`0.2–0.5 mm`, `N_ARC_CORRECTION 15`, `BLOCK_BUFFER_SIZE 32`, `NO_WORKSPACE_OFFSETS`, PLR off) |
+| **Supports remaining times** | **Enabled (`M73 P... R...`)** | Enable in **Printer Settings → General → Supports remaining times** so OrcaSlicer updates real progress % and remaining time on the DWIN screen |
 | **Start G-code (ABL Mesh)** | `G28` followed by **`M420 S1`** | Explicitly activates the saved 7×7 (49-point) EEPROM mesh at print start |
 
 ---
