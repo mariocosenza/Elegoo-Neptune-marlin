@@ -215,14 +215,14 @@ def check_static_config() -> list[tuple[str, bool, str]]:
     )
     min_steps = get_define_int(adv, "MIN_STEPS_PER_SEGMENT")
     check(
-        "0.4mm Arc Calibration (0.2..0.5 mm, N=15, MinSeg=20) & Buffers",
+        "0.4mm Arc Calibration (0.2..0.5 mm, N=15, MinSeg=72) & Buffers",
         has_define(adv, "SLOWDOWN")
         and has_define(adv, "SLOWDOWN_DIVISOR", "2")
         and (min_steps is not None and min_steps >= 8)
         and has_define(adv, "ARC_SUPPORT")
         and has_define(adv, "MIN_ARC_SEGMENT_MM", r"0\.2")
         and has_define(adv, "MAX_ARC_SEGMENT_MM", r"0\.5")
-        and has_define(adv, "MIN_CIRCLE_SEGMENTS", "20")
+        and has_define(adv, "MIN_CIRCLE_SEGMENTS", "72")
         and has_define(adv, "N_ARC_CORRECTION", "15")
         and has_define(adv, "FAST_PWM_FAN")
         and has_define(adv, "BLOCK_BUFFER_SIZE", "32")
@@ -230,7 +230,7 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         and has_define(adv, "RX_BUFFER_SIZE", "256")
         and has_define(adv, "TX_BUFFER_SIZE", "64")
         and has_define(adv, "LCD_BAUDRATE", "115200"),
-        f"Arcs 0.2..0.5mm (N=15, MinSeg=20), SLOWDOWN/2, MIN_STEPS={min_steps}, BLOCK=32, BUF=16, RX=256, TX=64",
+        f"Arcs 0.2..0.5mm (N=15, MinSeg=72), SLOWDOWN/2, MIN_STEPS={min_steps}, BLOCK=32, BUF=16, RX=256, TX=64",
     )
     accel_match = re.search(
         r"#\s*if\s+NEPTUNE_3_PRO\s+#\s*define\s+DEFAULT_MAX_ACCELERATION\s*\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}",
@@ -303,7 +303,7 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         f"HEATER_0_MAXTEMP={heater_maxtemp}°C (PTFE safe), EXTRUDER_AUTO_FAN_TEMPERATURE=40°C",
     )
 
-    # 5. SD Reliability, PLR Disabled, Runout Debounce, Babystepping, Park & Host
+    # 5. SD Reliability, PLR Disabled, Runout Debounce, Cold-Extrusion Guard, Babystepping, Park & Host
     check(
         "PLR Disabled, SPI_FULL_SPEED, SD_CHECK_AND_RETRY & Runout 7mm",
         not has_define(adv, "POWER_LOSS_RECOVERY")
@@ -312,6 +312,17 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         and has_define(adv, "SD_SPI_SPEED", "SPI_FULL_SPEED")
         and has_define(cfg, "FILAMENT_RUNOUT_DISTANCE_MM", "7"),
         "PLR disabled; SPI_FULL_SPEED + SD_CHECK_AND_RETRY; FILAMENT_RUNOUT_DISTANCE_MM=7mm",
+    )
+    check(
+        "M600 Timeout (300s), Fast Resume & DWIN Cold Load/Unload Guard (>=185°C)",
+        has_define(cfg, "PREVENT_COLD_EXTRUSION")
+        and has_define(cfg, "EXTRUDE_MINTEMP", "170")
+        and has_define(adv, "PAUSE_PARK_NOZZLE_TIMEOUT", "300")
+        and has_define(adv, "PAUSE_REHEAT_FAST_RESUME")
+        and "RTS_HotendReadyForFilamentChange" in dgus_cpp
+        and "(EXTRUDE_MINTEMP) + 15" in dgus_cpp
+        and "recdat.data[0] == 0x0E || recdat.data[0] == 0x0F" in dgus_cpp,
+        "PAUSE_PARK_NOZZLE_TIMEOUT=300s, PAUSE_REHEAT_FAST_RESUME, DWIN Load/Unload gated >=185°C with auto-reheat",
     )
     check(
         "Babystepping, Park on Pause & Host Prompts",

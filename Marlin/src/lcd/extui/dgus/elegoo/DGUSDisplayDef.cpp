@@ -230,6 +230,23 @@
     probe_bed_temp = LEVELING_BED_TEMP;  
   }
 
+  static celsius_t pause_saved_hotend0_temp = 0;
+
+  static bool RTS_HotendReadyForFilamentChange()
+  {
+    #if ENABLED(PREVENT_COLD_EXTRUSION)
+      constexpr celsius_float_t min_change_temp = (EXTRUDE_MINTEMP) + 15; // >= 185C
+      const celsius_t cur_target = thermalManager.degTargetHotend(0);
+      if (cur_target >= min_change_temp) pause_saved_hotend0_temp = cur_target;
+      if (thermalManager.targetTooColdToExtrude(0)
+          || thermalManager.tooColdToExtrude(0)
+          || thermalManager.degHotend(0) < min_change_temp) {
+        return false;
+      }
+    #endif
+    return true;
+  }
+
   inline void RTS_line_to_current(AxisEnum axis)
   {
     #if ENABLED(PREVENT_COLD_EXTRUSION)
@@ -2357,6 +2374,10 @@
   uint8_t pause_count_pos = 0;
 
   void RTS_M600Pause() {
+    #if ENABLED(PREVENT_COLD_EXTRUSION)
+      if (thermalManager.degTargetHotend(0) >= (EXTRUDE_MINTEMP) + 15)
+        pause_saved_hotend0_temp = thermalManager.degTargetHotend(0);
+    #endif
     pause_action_flag = true;
     sdcard_pause_check = false;
     waitway = 5;
@@ -6354,11 +6375,9 @@
               //active_extruder = 0;
               queue.enqueue_now_P(PSTR("T0"));
 
-              // Check for a cold nozzle BEFORE committing the move, using Marlin's own
-              // criteria (target and current temp vs EXTRUDE_MINTEMP) like menu_filament.cpp
-              // does. A nozzle cooled down after a pause/runout has target 0, so it counts
-              // as too cold and the unload is gated behind the warn2_filament heat prompt.
-              if(thermalManager.targetTooColdToExtrude(0) || thermalManager.tooColdToExtrude(0))
+              // Check for a cold or cooling nozzle (< EXTRUDE_MINTEMP + 15 = 185C) BEFORE committing
+              // the move so filament unload is gated behind the warn2_filament heat prompt.
+              if(!RTS_HotendReadyForFilamentChange())
               {
                 RTS_SndData((int)ChangeFilament0Temp, CHANGE_FILAMENT0_TEMP_VP);
                 RTS_SndData(ExchangePageBase + 24, ExchangepageAddr);
@@ -6409,8 +6428,8 @@
               //active_extruder = 0;
               queue.enqueue_now_P(PSTR("T0"));
 
-              // Cold-nozzle gate before committing the load move - see the unload case above.
-              if(thermalManager.targetTooColdToExtrude(0) || thermalManager.tooColdToExtrude(0))
+              // Cold/cooling-nozzle gate (< EXTRUDE_MINTEMP + 15 = 185C) before committing the load move.
+              if(!RTS_HotendReadyForFilamentChange())
               {
                 RTS_SndData((int)ChangeFilament0Temp, CHANGE_FILAMENT0_TEMP_VP);
                 RTS_SndData(ExchangePageBase + 24, ExchangepageAddr);
@@ -6637,19 +6656,43 @@
             LCD_SERIAL_2.printf("\xff\xff\xff");               
           #endif  
         }
-        else if(recdat.data[0] == 0x0E)
+        else if(recdat.data[0] == 0x0E || recdat.data[0] == 0x0F)
         {
-          motion.position.e -= Filament0LOAD;
-          RTS_line_to_current(E_AXIS);
-          //333----
-          motion.position.e = olde;
-        }
-        else if(recdat.data[0] == 0x0F)
-        {
-          motion.position.e += Filament0LOAD;
-          RTS_line_to_current(E_AXIS);
-          //333----
-          motion.position.e = olde;
+          // Runout / Pause screen Unload (0x0E) & Load (0x0F):
+          // Require hotend >= EXTRUDE_MINTEMP + 15 (185C). If nozzle timed out or is
+          // cooling, automatically reheat to the saved print/change target and show
+          // the heating prompt instead of grinding cold filament.
+          if (!RTS_HotendReadyForFilamentChange())
+          {
+            #if ENABLED(PREVENT_COLD_EXTRUSION)
+              constexpr celsius_t min_change_temp = (EXTRUDE_MINTEMP) + 15;
+              const celsius_t cur_target = thermalManager.degTargetHotend(0);
+              const celsius_t reheat_target =
+                (cur_target >= min_change_temp) ? cur_target :
+                ((pause_saved_hotend0_temp >= min_change_temp) ? pause_saved_hotend0_temp : (celsius_t)ChangeFilament0Temp);
+              if (cur_target < reheat_target) {
+                thermalManager.setTargetHotend(reheat_target, 0);
+                RTS_SndData(reheat_target, HEAD0_SET_TEMP_VP);
+              }
+              RTS_SndData((int)reheat_target, CHANGE_FILAMENT0_TEMP_VP);
+              RTS_SndData(ExchangePageBase + 24, ExchangepageAddr);
+              #if ENABLED(TJC_AVAILABLE)
+                LCD_SERIAL_2.printf("page warn2_filament");
+                LCD_SERIAL_2.printf("\xff\xff\xff");
+              #endif
+              SERIAL_ECHOLNPGM("Filament Load/Unload blocked (<185C): reheating hotend to ", reheat_target, "C");
+            #endif
+          }
+          else
+          {
+            if (recdat.data[0] == 0x0E)
+              motion.position.e -= Filament0LOAD;
+            else
+              motion.position.e += Filament0LOAD;
+            RTS_line_to_current(E_AXIS);
+            //333----
+            motion.position.e = olde;
+          }
         }
         else if(recdat.data[0] == 0x10)
         {
