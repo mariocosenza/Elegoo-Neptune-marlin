@@ -324,6 +324,18 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         and "recdat.data[0] == 0x0E || recdat.data[0] == 0x0F" in dgus_cpp,
         "PAUSE_PARK_NOZZLE_TIMEOUT=300s, PAUSE_REHEAT_FAST_RESUME, DWIN Load/Unload gated >=185°C with auto-reheat",
     )
+    m300_cpp = strip_comments(
+        (REPO_ROOT / "Marlin" / "src" / "gcode" / "lcd" / "M300.cpp").read_text(encoding="utf-8", errors="ignore")
+    )
+    check(
+        "M300 DWIN/TJC Buzzer Forwarding & Melody Pacing",
+        "void RTS_Beep(" in dgus_cpp
+        and "beep %u" in dgus_cpp
+        and "SoundAddr" in dgus_cpp
+        and "RTS_Beep(duration, frequency)" in m300_cpp
+        and "safe_delay(duration)" in m300_cpp,
+        "M300 forwards P-proportional beep packet via RTS_Beep() (TJC/DWIN) with safe_delay(duration)",
+    )
     check(
         "Babystepping, Park on Pause & Host Prompts",
         has_define(adv, "BABYSTEPPING")

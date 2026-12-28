@@ -8322,6 +8322,21 @@
     }
   }
 
+  void RTS_Beep(const uint16_t duration_ms, const uint16_t frequency_hz/*=0*/) {
+    UNUSED(frequency_hz);
+    if (duration_ms == 0) return;
+    const uint16_t dur = _MIN(duration_ms, uint16_t(5000));
+    #if ENABLED(TJC_AVAILABLE)
+      LCD_SERIAL_2.printf("beep %u", (unsigned int)dur);
+      LCD_SERIAL_2.printf("\xff\xff\xff");
+    #elif ENABLED(RTS_AVAILABLE)
+      // DWIN T5L buzzer packet at SoundAddr (0x00A0): duration in 8 ms ticks proportional to P
+      const uint8_t ticks = constrain(dur / 8, 1, 255);
+      const unsigned long dwin_beep = (0x0001UL << 16) | ((unsigned long)ticks << 8) | 0x40UL;
+      rtscheck.RTS_SndData(dwin_beep, SoundAddr);
+    #endif
+  }
+
 namespace ExtUI {
   void onPrintTimerStarted() {
   #if ENABLED(TJC_AVAILABLE)
