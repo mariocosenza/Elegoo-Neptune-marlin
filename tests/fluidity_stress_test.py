@@ -247,13 +247,13 @@ def check_static_config() -> list[tuple[str, bool, str]]:
     accel_ok = (
         accel_vals is not None
         and 2500 <= accel_vals[0] <= 3000
-        and 2500 <= accel_vals[1] <= 3000
+        and accel_vals[1] <= 1200
         and accel_vals[2] == 100
         and accel_vals[3] <= 1000
     )
     fr_ok = fr_vals == (250, 250, 10, 45)
     check(
-        "Junction Deviation (0.020) & Kinematic Caps (E<=1000)",
+        "Junction Deviation (0.020) & Kinematic Caps (Y<=1200, E<=1000)",
         has_define(cfg, "JUNCTION_DEVIATION_MM", r"0\.020?")
         and accel_ok
         and fr_ok,

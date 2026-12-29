@@ -1413,7 +1413,7 @@
  *                                      X, Y, Z [, I [, J [, K...]]], E0 [, E1[, E2...]]
  */
 #if NEPTUNE_3_PRO
-  #define DEFAULT_MAX_ACCELERATION      { 2500, 2500, 100, 1000 }
+  #define DEFAULT_MAX_ACCELERATION      { 2500, 1200, 100, 1000 }
 #elif NEPTUNE_3_PLUS
   #define DEFAULT_MAX_ACCELERATION      { 700, 700, 100, 1000 }
 #elif NEPTUNE_3_MAX
