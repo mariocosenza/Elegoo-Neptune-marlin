@@ -1694,26 +1694,23 @@
   #endif
 #endif
 
+// X-Axis Twist Compensation (M423): enabled outside HAS_MARLINUI_MENU so it compiles on DGUS/TJC builds.
+#if HAS_BED_PROBE
+  #define X_AXIS_TWIST_COMPENSATION
+  #if ENABLED(X_AXIS_TWIST_COMPENSATION)
+    #define XATC_START_Z 0.0
+    #define XATC_MAX_POINTS 3               // Number of X-axis sample points (left, center, right)
+    #define XATC_Y_POSITION Y_CENTER        // (mm) Y position to probe
+    #define XATC_Z_OFFSETS { 0, 0, 0 }      // Z offsets for X axis sample points
+  #endif
+#endif
+
 #if HAS_MARLINUI_MENU
 
   #if HAS_BED_PROBE
 
     // Show Deploy / Stow Probe options in the Motion menu.
     #define PROBE_DEPLOY_STOW_MENU
-
-    // Add calibration in the Probe Offsets menu to compensate for X-axis twist.
-    //#define X_AXIS_TWIST_COMPENSATION
-    #if ENABLED(X_AXIS_TWIST_COMPENSATION)
-      /**
-       * Enable to init the Probe Z-Offset when starting the Wizard.
-       * Use a height slightly above the estimated nozzle-to-probe Z offset.
-       * For example, with an offset of -5, consider a starting height of -4.
-       */
-      #define XATC_START_Z 0.0
-      #define XATC_MAX_POINTS 3             // Number of points to probe in the wizard
-      #define XATC_Y_POSITION Y_CENTER      // (mm) Y position to probe
-      #define XATC_Z_OFFSETS { 0, 0, 0 }    // Z offsets for X axis sample points
-    #endif
 
   #endif // HAS_BED_PROBE
 
@@ -2638,10 +2635,12 @@
  * the probe to be unable to reach any points.
  */
 #if PROBE_SELECTED && !IS_KINEMATIC
-  //#define PROBING_MARGIN_LEFT PROBING_MARGIN
-  //#define PROBING_MARGIN_RIGHT PROBING_MARGIN
-  //#define PROBING_MARGIN_FRONT PROBING_MARGIN
-  //#define PROBING_MARGIN_BACK PROBING_MARGIN
+  // Neptune 3 Pro (235x232 mm, NOZZLE_TO_PROBE_OFFSET {-28.5, 22, 0}):
+  // Probe grid X [20.0 .. 206.0] (nozzle 48.5..234.5), Y [24.0 .. 212.0] (nozzle 2.0..190.0)
+  #define PROBING_MARGIN_LEFT  20
+  #define PROBING_MARGIN_RIGHT 29
+  #define PROBING_MARGIN_FRONT 24
+  #define PROBING_MARGIN_BACK  20
 #endif
 
 #if ANY(MESH_BED_LEVELING, AUTO_BED_LEVELING_UBL)
@@ -2799,7 +2798,7 @@
 // @section motion
 
 // Moves (or segments) with fewer steps than this will be joined with the next move
-#define MIN_STEPS_PER_SEGMENT 8
+#define MIN_STEPS_PER_SEGMENT 6
 
 /**
  * Minimum delay before and after setting the stepper DIR (in ns)

@@ -218,7 +218,8 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         "0.4mm Arc Calibration, Buffers & Clean HW Fan PWM (PA7)",
         has_define(adv, "SLOWDOWN")
         and has_define(adv, "SLOWDOWN_DIVISOR", "2")
-        and (min_steps is not None and min_steps >= 8)
+        and (min_steps is not None and 6 <= min_steps <= 8)
+        and has_define(cfg, "JD_HANDLE_SMALL_SEGMENTS")
         and has_define(adv, "ARC_SUPPORT")
         and has_define(adv, "MIN_ARC_SEGMENT_MM", r"0\.2")
         and has_define(adv, "MAX_ARC_SEGMENT_MM", r"0\.5")
@@ -233,7 +234,18 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         and has_define(adv, "RX_BUFFER_SIZE", "256")
         and has_define(adv, "TX_BUFFER_SIZE", "64")
         and has_define(adv, "LCD_BAUDRATE", "115200"),
-        f"Arcs 0.2..0.5mm (N=15, MinSeg=72), HW FAST_PWM_FAN (FAN_SOFT_PWM off), PROBING_HEATERS_OFF, BLOCK=32, RX=256, TX=64",
+        f"Arcs 0.2..0.5mm (N=15, MinSeg=72), JD_SMALL_SEG, MIN_STEPS={min_steps}, HW FAST_PWM_FAN, PROBING_HEATERS_OFF",
+    )
+    check(
+        "7x7 Probe Margins (20/29/24/20) & X-Axis Twist Comp (M423)",
+        has_define(adv, "PROBING_MARGIN_LEFT", "20")
+        and has_define(adv, "PROBING_MARGIN_RIGHT", "29")
+        and has_define(adv, "PROBING_MARGIN_FRONT", "24")
+        and has_define(adv, "PROBING_MARGIN_BACK", "20")
+        and has_define(cfg, "EXTRAPOLATE_BEYOND_GRID")
+        and has_define(adv, "X_AXIS_TWIST_COMPENSATION")
+        and has_define(adv, "XATC_MAX_POINTS", "3"),
+        "Probe grid X[20..206] Y[24..212] (nozzle X[48.5..234.5] Y[2..190]), X_AXIS_TWIST_COMPENSATION (3 pts, M423)",
     )
     accel_match = re.search(
         r"#\s*if\s+NEPTUNE_3_PRO\s+#\s*define\s+DEFAULT_MAX_ACCELERATION\s*\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}",

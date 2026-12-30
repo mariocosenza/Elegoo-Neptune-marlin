@@ -10,19 +10,19 @@ Dedicated, high-efficiency Marlin 2.1.x firmware for the **Elegoo Neptune 3 Pro*
   - **Factory-Calibrated `FT_MOTION` (`POLY5`) & Input Shaping:** ships pre-calibrated specifically for this Neptune 3 Pro with **`X = 48.0 Hz` (`zeta = 0.10`)** for the light printhead and **`Y = 39.0 Hz` (`zeta = 0.13`)** for the moving heated bed (`FTM_SHAPING_DEFAULT_FREQ_X/Y` and `SHAPING_FREQ_X/Y` baked into firmware defaults — zero manual entry needed after `M502`).
   - **`SMOOTH_LIN_ADVANCE` + `LIN_ADVANCE` (`ADVANCE_K = 0.075`, `ADVANCE_TAU = 0.02`, `1000 Hz`):** calibrated Direct Drive K-factor (`0.075`) baked in as default, paired with a software low-pass pressure filter eliminating extrusion acceleration spikes on the Direct Drive gears in synergy with **`FT_MOTION` (`POLY5`)**.
   - **Crisp Corners, StealthChop Anti-Shift Protection & Kinematic Caps:** `JUNCTION_DEVIATION_MM 0.020` for sharp 90° corners, `DEFAULT_MAX_ACCELERATION { 2000, 1200, 100, 1000 }` (`X ≤ 2000`, `Y ≤ 1200`, `Z = 100`, `E ≤ 1000 mm/s²`) + `DEFAULT_TRAVEL_ACCELERATION 1200`, `DEFAULT_MAX_FEEDRATE { 250, 250, 10, 45 }`, `HOMING_FEEDRATE_MM_M Z = 4 mm/s` (dual-Z parallel safe), explicit TMC2209 Standalone timing (`MINIMUM_STEPPER_PRE/POST_DIR_DELAY 400 ns`, `MINIMUM_STEPPER_PULSE_NS 1000 ns`), **`FTM_DIR_CHANGE_HOLD_X/Y`** enabled for rapid direction reversals, `INPUT_SHAPING_E_SYNC` & `ADAPTIVE_STEP_SMOOTHING` disabled (redundant with `FT_MOTION` `1000 Hz`, freeing Flash & ISR cycles), plus `EDGE_STEPPING`.
-  - **`ARC_SUPPORT` (`G2`/`G3`, calibrated for 0.4 mm nozzle):** `MIN_ARC_SEGMENT_MM 0.2`, `MAX_ARC_SEGMENT_MM 0.5` (`< 8 µm` chord error on 4–5 mm holes), `MIN_CIRCLE_SEGMENTS 72` (maximum roundness on small holes), `N_ARC_CORRECTION 15`, `SLOWDOWN` (`SLOWDOWN_DIVISOR 2`), `MIN_STEPS_PER_SEGMENT 8`, `NO_WORKSPACE_OFFSETS`, and enlarged buffers (`BLOCK_BUFFER_SIZE 32`, `BUFSIZE 16`, `RX_BUFFER_SIZE 256`, `TX_BUFFER_SIZE 64`).
+  - **`ARC_SUPPORT` (`G2`/`G3`, calibrated for 0.4 mm nozzle):** `MIN_ARC_SEGMENT_MM 0.2`, `MAX_ARC_SEGMENT_MM 0.5` (`< 8 µm` chord error on 4–5 mm holes), `MIN_CIRCLE_SEGMENTS 72` (maximum roundness on small holes), `N_ARC_CORRECTION 15`, `SLOWDOWN` (`SLOWDOWN_DIVISOR 2`), `JD_HANDLE_SMALL_SEGMENTS` + `MIN_STEPS_PER_SEGMENT 6` (eliminates micro-blobs on tight first-layer corners), `NO_WORKSPACE_OFFSETS`, and enlarged buffers (`BLOCK_BUFFER_SIZE 32`, `BUFSIZE 16`, `RX_BUFFER_SIZE 256`, `TX_BUFFER_SIZE 64`).
   - **Clean Hardware Fan PWM (`FAST_PWM_FAN`, `FAN_SOFT_PWM` disabled):** `PA7` (`TIM3_CH2` @ `1000 Hz`, full 8-bit 256-level linearity, separate from `STEP_TIMER TIM9` and `TEMP_TIMER TIM10`) with zero software-PWM conflict or mid-speed fan buzzing.
 - **Thermal Control & Stock PTFE Heatbreak Protection:**
   - **`MPCTEMP` (Model Predictive Control)** on the hotend (`MPC_HEATER_POWER { 40.0f }`, `MPC_INCLUDE_FAN`, `MPC_AUTOTUNE`, `MPC_EDIT_MENU`) + **`PIDTEMPBED`** on the heated bed.
   - **`HEATER_0_MAXTEMP 260 °C`** (protects the stock internal PTFE liner from thermal degradation) + **`EXTRUDER_AUTO_FAN_TEMPERATURE 40 °C`** to prevent PTFE heat creep.
-- **High-Precision 7×7 ABL (49 Points) + Stock 6×6 Display + Zero SD Stutter:**
-  - **`GRID_MAX_POINTS_X/Y = 7`** (49 real bilinear mesh points) with **`MULTIPLE_PROBING = 3`** (`Z_CLEARANCE_BETWEEN_PROBES 3.0 mm`, `Z_CLEARANCE_MULTI_PROBE 1.5 mm`), **`PROBING_HEATERS_OFF`** (`WAIT_FOR_BED_HEATER` off — eliminates bed PWM EMI on the inductive probe with zero probing delay), and hot-bed ABL preheat (`60 °C` bed / `140 °C` nozzle).
+- **High-Precision 7×7 ABL (49 Points), X-Axis Twist Compensation (`M423`) & Zero SD Stutter:**
+  - **`GRID_MAX_POINTS_X/Y = 7`** (49 real bilinear mesh points) with **`MULTIPLE_PROBING = 3`** (`Z_CLEARANCE_BETWEEN_PROBES 3.0 mm`, `Z_CLEARANCE_MULTI_PROBE 1.5 mm`), **`PROBING_HEATERS_OFF`** (`WAIT_FOR_BED_HEATER` off — eliminates bed PWM EMI on the inductive probe with zero probing delay), hardware-matched margins (`LEFT 20`, `RIGHT 29`, `FRONT 24`, `BACK 20` → probe grid `X[20..206] Y[24..212]`, nozzle `X[48.5..234.5] Y[2..190]`, `EXTRAPOLATE_BEYOND_GRID`), and **`X_AXIS_TWIST_COMPENSATION`** (`XATC_MAX_POINTS 3`, `M423`).
   - Safe 7×7 → 6×6 downsampling (`[0, 1, 2, 4, 5, 6]`) strictly bounded to the 36 VP/TJC slots (`0..35`) of the stock touchscreen (**no screen firmware flash required**), plus automatic verified EEPROM persistence (`settings.save()`) with serial + TJC error feedback.
   - **`POWER_LOSS_RECOVERY` disabled** + **`SD_SPI_SPEED SPI_FULL_SPEED`** + **`SD_CHECK_AND_RETRY`** + **`FILAMENT_RUNOUT_DISTANCE_MM 7`** (eliminates false vibration triggers) + planner-priority DWIN telemetry deferral (`115200` bps).
 - **Real Slicer Progress (`M73`), Cold-Extrusion Safety & Host Integration:** `SET_PROGRESS_MANUALLY` + `SET_PROGRESS_PERCENT` + `SET_REMAINING_TIME` + `SHOW_REMAINING_TIME` wired directly to the stock DWIN display, **`PAUSE_PARK_NOZZLE_TIMEOUT 300 s`** (5 min) + **`PAUSE_REHEAT_FAST_RESUME`** + DWIN Load/Unload cold-extrusion guard (`≥ 185 °C` with automatic reheat & warning prompt), `BABYSTEPPING` + `BABYSTEP_ZPROBE_OFFSET` + `BABYSTEP_ALWAYS_AVAILABLE` (live sync with `M851 Z`), `PARK_HEAD_ON_PAUSE` (`X10 Y10 Z+15 mm`, Direct Drive `70 mm` unload/load), `HOST_ACTION_COMMANDS` + `HOST_PROMPT_SUPPORT`.
 - **Verified Memory Footprint (`MKS_E3_V2` / `STM32F401RC`):**
-  - **Flash (ELF):** **`92.8%`** (`212,860 / 229,376` bytes; `.bin` `213,364` bytes = **`93.02%`**, `16,012` bytes free — limit `≤ 96%`)
-  - **RAM:** **`40.5%`** (`26,544 / 65,536` bytes — limit `≤ 85%`)
+  - **Flash (ELF):** **`93.3%`** (`214,076 / 229,376` bytes; `.bin` `214,580` bytes = **`93.55%`**, `14,796` bytes free — limit `≤ 96%`)
+  - **RAM:** **`40.5%`** (`26,568 / 65,536` bytes — limit `≤ 85%`)
 
 ---
 
@@ -77,6 +77,42 @@ Run the 5 `.gcode` files extracted from **`Neptune-3-Pro-Firmware`** in order af
 | **Arc fitting (`G2`/`G3`)** | **Enabled (`ARC_SUPPORT` ON)** | Calibrated for 0.4 mm nozzle (`0.2–0.5 mm`, `MIN_CIRCLE_SEGMENTS 72`, `N_ARC_CORRECTION 15`, `BLOCK_BUFFER_SIZE 32`, `NO_WORKSPACE_OFFSETS`, PLR off) |
 | **Supports remaining times** | **Enabled (`M73 P... R...`)** | Enable in **Printer Settings → General → Supports remaining times** so OrcaSlicer updates real progress % and remaining time on the DWIN screen |
 | **Start G-code (ABL Mesh)** | `G28` followed by **`M420 S1`** | Explicitly activates the saved 7×7 (49-point) EEPROM mesh at print start |
+
+### Recommended Anti-Ooze Start G-Code (OrcaSlicer)
+Pre-warms the nozzle to `140 °C` while the bed heats (zero ooze during homing), enables the saved 7×7 mesh (`M420 S1`), purges cleanly along the left edge, and performs a micro-retraction + fast wipe before moving to the print:
+
+```gcode
+G90 ; Absolute positioning
+M83 ; Relative extrusion
+M140 S[bed_temperature_initial_layer_single] ; Start heating bed
+M104 S140 ; Standby nozzle temp (no ooze during homing)
+M190 S[bed_temperature_initial_layer_single] ; Wait for bed temp
+G28 ; Home all axes
+M420 S1 ; Activate saved 7x7 ABL mesh
+G1 X2.5 Y20.0 Z5.0 F6000 ; Park over left purge zone while heating
+M109 S[nozzle_temperature_initial_layer] ; Wait for print temp
+G92 E0
+G1 Z0.28 F1200
+G1 X2.5 Y180.0 E11.5 F1500 ; Purge line 1
+G1 X3.1 Y180.0 E0.1 F1500
+G1 X3.1 Y25.0 E11.0 F1500 ; Purge line 2
+G1 E-0.6 F2400 ; Anti-ooze micro-retraction
+G1 X6.0 Y20.0 Z0.28 F9000 ; Fast wipe snap-off
+G1 Z0.60 F1800 ; Z-Hop before moving to first layer
+G92 E0
+```
+
+### Optional: X-Axis Twist Compensation (`M423`, 3 Points)
+Because the inductive probe sits offset from the nozzle (`X -28.5 mm`, `Y +22.0 mm`), any slight mechanical twist in the X extrusion causes a systematic left-to-right first-layer squish difference even after `G29`. You can fine-tune it via serial/USB with **`M423`** (saved in EEPROM):
+
+```gcode
+M423                 ; Report current X-twist offsets (indices X0=left, X1=center, X2=right)
+M423 X0 Z-0.03       ; Example: lower nozzle by 0.03 mm on the left side
+M423 X2 Z0.02        ; Example: raise nozzle by 0.02 mm on the right side
+M500                 ; Save to EEPROM
+G29                  ; Re-run 7x7 ABL (X-twist offsets are applied to future meshes)
+```
+To reset X-twist offsets back to zero: `M423 R` followed by `M500`.
 
 ---
 
