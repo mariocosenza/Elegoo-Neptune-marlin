@@ -1308,10 +1308,12 @@
    * These options cause FT Motion to delay for > 750µs after a DIR change on a given axis.
    * Disable only if you are certain that this can never happen with your TMC2208s.
    */
-  #if AXIS_DRIVER_TYPE_X(TMC2208) || AXIS_DRIVER_TYPE_X(TMC2208_STANDALONE)
+  // Neptune 3 Pro mounts TMC2209 drivers wired as A4988 Standalone in fixed StealthChop:
+  // enable FTM_DIR_CHANGE_HOLD on X and Y too to protect rapid direction reversals.
+  #if 1 || AXIS_DRIVER_TYPE_X(TMC2208) || AXIS_DRIVER_TYPE_X(TMC2208_STANDALONE)
     #define FTM_DIR_CHANGE_HOLD_X
   #endif
-  #if AXIS_DRIVER_TYPE_Y(TMC2208) || AXIS_DRIVER_TYPE_Y(TMC2208_STANDALONE)
+  #if 1 || AXIS_DRIVER_TYPE_Y(TMC2208) || AXIS_DRIVER_TYPE_Y(TMC2208_STANDALONE)
     #define FTM_DIR_CHANGE_HOLD_Y
   #endif
   #if AXIS_DRIVER_TYPE_Z(TMC2208) || AXIS_DRIVER_TYPE_Z(TMC2208_STANDALONE)
@@ -2573,7 +2575,7 @@
       #define ADVANCE_TAU 0.02       // (s) Smoothing time to reduce extruder acceleration
     #endif
     #define SMOOTH_LIN_ADV_HZ 1000   // (Hz) How often to update extruder speed
-    #define INPUT_SHAPING_E_SYNC     // Synchronize the extruder-shaped XY axes (to increase precision)
+    //#define INPUT_SHAPING_E_SYNC   // Disabled: FTMotion handles E-sync natively; avoids extra ISR load on fast G2/G3 arcs
   #endif
 #endif
 
@@ -2812,8 +2814,8 @@
  *
  * Override the default value based on the driver type set in Configuration.h.
  */
-//#define MINIMUM_STEPPER_POST_DIR_DELAY 650
-//#define MINIMUM_STEPPER_PRE_DIR_DELAY 650
+#define MINIMUM_STEPPER_POST_DIR_DELAY 400
+#define MINIMUM_STEPPER_PRE_DIR_DELAY 400
 
 /**
  * Minimum stepper driver pulse width (in ns)
@@ -2827,7 +2829,7 @@
  *
  * Override the default value based on the driver type set in Configuration.h.
  */
-//#define MINIMUM_STEPPER_PULSE_NS 2000
+#define MINIMUM_STEPPER_PULSE_NS 1000
 
 /**
  * Maximum stepping rate (in Hz) the stepper driver allows

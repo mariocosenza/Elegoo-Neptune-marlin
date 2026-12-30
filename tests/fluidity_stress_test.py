@@ -246,18 +246,40 @@ def check_static_config() -> list[tuple[str, bool, str]]:
     fr_vals = tuple(int(x) for x in fr_match.groups()) if fr_match else None
     accel_ok = (
         accel_vals is not None
-        and 2500 <= accel_vals[0] <= 3000
+        and accel_vals[0] <= 2000
         and accel_vals[1] <= 1200
         and accel_vals[2] == 100
         and accel_vals[3] <= 1000
     )
+    travel_accel_match = re.search(
+        r"#\s*if\s+NEPTUNE_3_PRO[\s\S]*?#\s*define\s+DEFAULT_TRAVEL_ACCELERATION\s+(\d+)",
+        cfg,
+        flags=re.MULTILINE,
+    )
+    travel_accel = int(travel_accel_match.group(1)) if travel_accel_match else None
     fr_ok = fr_vals == (250, 250, 10, 45)
     check(
-        "Junction Deviation (0.020) & Kinematic Caps (Y<=1200, E<=1000)",
+        "Junction Deviation (0.020) & Kinematic Caps (X<=2000, Y<=1200, E<=1000)",
         has_define(cfg, "JUNCTION_DEVIATION_MM", r"0\.020?")
         and accel_ok
+        and travel_accel == 1200
         and fr_ok,
-        f"JUNCTION_DEVIATION_MM=0.020, MAX_ACCEL={accel_vals}, MAX_FEEDRATE={fr_vals}",
+        f"JUNCTION_DEVIATION_MM=0.020, MAX_ACCEL={accel_vals}, TRAVEL_ACCEL={travel_accel}, MAX_FEEDRATE={fr_vals}",
+    )
+    post_dir_ns = get_define_int(adv, "MINIMUM_STEPPER_POST_DIR_DELAY")
+    pre_dir_ns = get_define_int(adv, "MINIMUM_STEPPER_PRE_DIR_DELAY")
+    pulse_ns = get_define_int(adv, "MINIMUM_STEPPER_PULSE_NS")
+    ftm_hold_x = re.search(r"#\s*if\s+1\s*\|\|[^\n]*\n\s*#\s*define\s+FTM_DIR_CHANGE_HOLD_X\b", adv) is not None
+    ftm_hold_y = re.search(r"#\s*if\s+1\s*\|\|[^\n]*\n\s*#\s*define\s+FTM_DIR_CHANGE_HOLD_Y\b", adv) is not None
+    check(
+        "TMC2209 Standalone Timing, FTM DIR Hold (X/Y) & E-Sync Off",
+        (post_dir_ns is not None and post_dir_ns >= 400)
+        and (pre_dir_ns is not None and pre_dir_ns >= 400)
+        and (pulse_ns is not None and pulse_ns >= 1000)
+        and ftm_hold_x
+        and ftm_hold_y
+        and not has_define(adv, "INPUT_SHAPING_E_SYNC"),
+        f"DIR={pre_dir_ns}/{post_dir_ns}ns, PULSE={pulse_ns}ns, FTM_DIR_CHANGE_HOLD_X/Y active, INPUT_SHAPING_E_SYNC off",
     )
     check(
         "NO_WORKSPACE_OFFSETS & Real M73 Progress/Remaining Time",

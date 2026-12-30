@@ -9,7 +9,7 @@ Dedicated, high-efficiency Marlin 2.1.x firmware for the **Elegoo Neptune 3 Pro*
 - **Advanced Motion & Extrusion Physics (Slicer-Managed Retraction — `FWRETRACT` Disabled):**
   - **Factory-Calibrated `FT_MOTION` (`POLY5`) & Input Shaping:** ships pre-calibrated specifically for this Neptune 3 Pro with **`X = 48.0 Hz` (`zeta = 0.10`)** for the light printhead and **`Y = 39.0 Hz` (`zeta = 0.13`)** for the moving heated bed (`FTM_SHAPING_DEFAULT_FREQ_X/Y` and `SHAPING_FREQ_X/Y` baked into firmware defaults — zero manual entry needed after `M502`).
   - **`SMOOTH_LIN_ADVANCE` + `LIN_ADVANCE` (`ADVANCE_K = 0.075`, `ADVANCE_TAU = 0.02`, `1000 Hz`):** calibrated Direct Drive K-factor (`0.075`) baked in as default, paired with a software low-pass pressure filter eliminating extrusion acceleration spikes on the Direct Drive gears in synergy with **`FT_MOTION` (`POLY5`)**.
-  - **Crisp Corners & Safe Kinematic Caps:** `JUNCTION_DEVIATION_MM 0.020` for sharp 90° exterior corners, `DEFAULT_MAX_ACCELERATION { 2500, 1200, 100, 1000 }` (`Y ≤ 1200 mm/s²` prevents StealthChop layer shifts on the moving bed; `E ≤ 1000 mm/s²` protects Direct Drive gears), `DEFAULT_MAX_FEEDRATE { 250, 250, 10, 45 }`, plus **`ADAPTIVE_STEP_SMOOTHING` + `EDGE_STEPPING`** *(Marlin 2.1.x successor to `SQUARE_WAVE_STEPPING`, safely gated via `AXIS_HAS_DEDGE`)*.
+  - **Crisp Corners, StealthChop Anti-Shift Protection & Kinematic Caps:** `JUNCTION_DEVIATION_MM 0.020` for sharp 90° corners, `DEFAULT_MAX_ACCELERATION { 2000, 1200, 100, 1000 }` (`X ≤ 2000`, `Y ≤ 1200`, `E ≤ 1000 mm/s²`) + `DEFAULT_TRAVEL_ACCELERATION 1200`, `DEFAULT_MAX_FEEDRATE { 250, 250, 10, 45 }`, explicit TMC2209 Standalone timing (`MINIMUM_STEPPER_PRE/POST_DIR_DELAY 400 ns`, `MINIMUM_STEPPER_PULSE_NS 1000 ns`), **`FTM_DIR_CHANGE_HOLD_X/Y`** enabled for rapid direction reversals, `INPUT_SHAPING_E_SYNC` disabled (reducing ISR load on fast arcs), plus **`ADAPTIVE_STEP_SMOOTHING` + `EDGE_STEPPING`**.
   - **`ARC_SUPPORT` (`G2`/`G3`, calibrated for 0.4 mm nozzle):** `MIN_ARC_SEGMENT_MM 0.2`, `MAX_ARC_SEGMENT_MM 0.5` (`< 8 µm` chord error on 4–5 mm holes), `MIN_CIRCLE_SEGMENTS 72` (maximum roundness on small holes), `N_ARC_CORRECTION 15`, `SLOWDOWN` (`SLOWDOWN_DIVISOR 2`), `MIN_STEPS_PER_SEGMENT 8`, `NO_WORKSPACE_OFFSETS`, and enlarged buffers (`BLOCK_BUFFER_SIZE 32`, `BUFSIZE 16`, `RX_BUFFER_SIZE 256`, `TX_BUFFER_SIZE 64`).
   - **`FAST_PWM_FAN` (`TIM3_CH2` / `PA7` @ `1000 Hz`):** conflict-free hardware PWM (separate from `STEP_TIMER TIM9` and `TEMP_TIMER TIM10`) for smoother, quieter part-cooling fan control.
 - **Thermal Control & Stock PTFE Heatbreak Protection:**
@@ -21,8 +21,8 @@ Dedicated, high-efficiency Marlin 2.1.x firmware for the **Elegoo Neptune 3 Pro*
   - **`POWER_LOSS_RECOVERY` disabled** + **`SD_SPI_SPEED SPI_FULL_SPEED`** + **`SD_CHECK_AND_RETRY`** + **`FILAMENT_RUNOUT_DISTANCE_MM 7`** (eliminates false vibration triggers) + planner-priority DWIN telemetry deferral (`115200` bps).
 - **Real Slicer Progress (`M73`), Cold-Extrusion Safety & Host Integration:** `SET_PROGRESS_MANUALLY` + `SET_PROGRESS_PERCENT` + `SET_REMAINING_TIME` + `SHOW_REMAINING_TIME` wired directly to the stock DWIN display, **`PAUSE_PARK_NOZZLE_TIMEOUT 300 s`** (5 min) + **`PAUSE_REHEAT_FAST_RESUME`** + DWIN Load/Unload cold-extrusion guard (`≥ 185 °C` with automatic reheat & warning prompt), `BABYSTEPPING` + `BABYSTEP_ZPROBE_OFFSET` + `BABYSTEP_ALWAYS_AVAILABLE` (live sync with `M851 Z`), `PARK_HEAD_ON_PAUSE` (`X10 Y10 Z+15 mm`, Direct Drive `70 mm` unload/load), `HOST_ACTION_COMMANDS` + `HOST_PROMPT_SUPPORT`.
 - **Verified Memory Footprint (`MKS_E3_V2` / `STM32F401RC`):**
-  - **Flash (ELF):** **`92.6%`** (`212,452 / 229,376` bytes; `.bin` `212,956` bytes = **`92.84%`**, `16,420` bytes free — limit `≤ 96%`)
-  - **RAM:** **`42.8%`** (`28,060 / 65,536` bytes — limit `≤ 85%`)
+  - **Flash (ELF):** **`92.8%`** (`212,860 / 229,376` bytes; `.bin` `213,364` bytes = **`93.02%`**, `16,012` bytes free — limit `≤ 96%`)
+  - **RAM:** **`42.5%`** (`27,824 / 65,536` bytes — limit `≤ 85%`)
 
 ---
 
@@ -69,7 +69,7 @@ Run the 5 `.gcode` files extracted from **`Neptune-3-Pro-Firmware`** in order af
 | :--- | :--- | :--- |
 | **G-code flavor** | **`Marlin 2`** | Native Marlin 2.1.x dialect |
 | **Printable area** | **`235 × 232 mm`** (Max Z `280 mm`) | Matches Neptune 3 Pro `X_BED_SIZE` / `Y_BED_SIZE` limits |
-| **Max acceleration Y / Travel speed** | **`Maximum acceleration Y = 1200 mm/s²`** / **`Travel = 150–180 mm/s`** | Prevents Y-axis StealthChop layer shifts on the moving heated bed (X stays at `2500 mm/s²`) |
+| **Max acceleration X / Y & Travel** | **`Maximum acceleration X = 2000 mm/s²`**, **`Y = 1200 mm/s²`**, **`Travel = 150–180 mm/s`** | Prevents StealthChop layer shifts on the TMC2209 Standalone drivers during fast `G2`/`G3` arcs and Gyroid infill |
 | **Max volumetric speed** | **`12 mm³/s` (PLA) / `9 mm³/s` (PETG)** | Safe melt-zone ceiling for the stock PTFE-lined heatbreak + 0.4 mm nozzle |
 | **Outer wall / Infill speed** | **`60–75 mm/s` outer wall / `120–140 mm/s` infill** | Maximizes surface gloss & dimensional accuracy without outrunning hotend melt capacity |
 | **Retraction** | **Slicer-managed** (`0.8–1.0 mm`, `35–45 mm/s`) | `FWRETRACT` intentionally disabled; keep retraction in OrcaSlicer |
