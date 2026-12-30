@@ -230,6 +230,23 @@
     probe_bed_temp = LEVELING_BED_TEMP;  
   }
 
+  static celsius_t pause_saved_hotend0_temp = 0;
+
+  static bool RTS_HotendReadyForFilamentChange()
+  {
+    #if ENABLED(PREVENT_COLD_EXTRUSION)
+      constexpr celsius_float_t min_change_temp = (EXTRUDE_MINTEMP) + 15; // >= 185C
+      const celsius_t cur_target = thermalManager.degTargetHotend(0);
+      if (cur_target >= min_change_temp) pause_saved_hotend0_temp = cur_target;
+      if (thermalManager.targetTooColdToExtrude(0)
+          || thermalManager.tooColdToExtrude(0)
+          || thermalManager.degHotend(0) < min_change_temp) {
+        return false;
+      }
+    #endif
+    return true;
+  }
+
   inline void RTS_line_to_current(AxisEnum axis)
   {
     #if ENABLED(PREVENT_COLD_EXTRUSION)
@@ -1792,8 +1809,19 @@
               }
 
               // 剩余时间
-              // Estimate remaining time every 20 seconds
+              // Use real M73 remaining time from slicer when available, else estimate every 20 seconds
               static millis_t next_remain_time_update = 0;
+              #if ENABLED(SET_REMAINING_TIME)
+                const uint32_t m73_remaining = ui.get_remaining_time();
+                if (m73_remaining > 0) {
+                  remain_time = m73_remaining;
+                  #if ENABLED(RTS_AVAILABLE)
+                    rtscheck.RTS_SndData(remain_time / 3600, PRINT_SURPLUS_TIME_HOUR_VP);
+                    rtscheck.RTS_SndData((remain_time % 3600) / 60, PRINT_SURPLUS_TIME_MIN_VP);
+                  #endif
+                }
+                else
+              #endif
               if(ELAPSED(ms, next_remain_time_update))
               {
                 if((0 == save_dual_x_carriage_mode) && (thermalManager.temp_hotend[0].celsius >= (thermalManager.temp_hotend[0].target - 5)))
@@ -2346,6 +2374,10 @@
   uint8_t pause_count_pos = 0;
 
   void RTS_M600Pause() {
+    #if ENABLED(PREVENT_COLD_EXTRUSION)
+      if (thermalManager.degTargetHotend(0) >= (EXTRUDE_MINTEMP) + 15)
+        pause_saved_hotend0_temp = thermalManager.degTargetHotend(0);
+    #endif
     pause_action_flag = true;
     sdcard_pause_check = false;
     waitway = 5;
@@ -6343,11 +6375,9 @@
               //active_extruder = 0;
               queue.enqueue_now_P(PSTR("T0"));
 
-              // Check for a cold nozzle BEFORE committing the move, using Marlin's own
-              // criteria (target and current temp vs EXTRUDE_MINTEMP) like menu_filament.cpp
-              // does. A nozzle cooled down after a pause/runout has target 0, so it counts
-              // as too cold and the unload is gated behind the warn2_filament heat prompt.
-              if(thermalManager.targetTooColdToExtrude(0) || thermalManager.tooColdToExtrude(0))
+              // Check for a cold or cooling nozzle (< EXTRUDE_MINTEMP + 15 = 185C) BEFORE committing
+              // the move so filament unload is gated behind the warn2_filament heat prompt.
+              if(!RTS_HotendReadyForFilamentChange())
               {
                 RTS_SndData((int)ChangeFilament0Temp, CHANGE_FILAMENT0_TEMP_VP);
                 RTS_SndData(ExchangePageBase + 24, ExchangepageAddr);
@@ -6398,8 +6428,8 @@
               //active_extruder = 0;
               queue.enqueue_now_P(PSTR("T0"));
 
-              // Cold-nozzle gate before committing the load move - see the unload case above.
-              if(thermalManager.targetTooColdToExtrude(0) || thermalManager.tooColdToExtrude(0))
+              // Cold/cooling-nozzle gate (< EXTRUDE_MINTEMP + 15 = 185C) before committing the load move.
+              if(!RTS_HotendReadyForFilamentChange())
               {
                 RTS_SndData((int)ChangeFilament0Temp, CHANGE_FILAMENT0_TEMP_VP);
                 RTS_SndData(ExchangePageBase + 24, ExchangepageAddr);
@@ -6626,19 +6656,43 @@
             LCD_SERIAL_2.printf("\xff\xff\xff");               
           #endif  
         }
-        else if(recdat.data[0] == 0x0E)
+        else if(recdat.data[0] == 0x0E || recdat.data[0] == 0x0F)
         {
-          motion.position.e -= Filament0LOAD;
-          RTS_line_to_current(E_AXIS);
-          //333----
-          motion.position.e = olde;
-        }
-        else if(recdat.data[0] == 0x0F)
-        {
-          motion.position.e += Filament0LOAD;
-          RTS_line_to_current(E_AXIS);
-          //333----
-          motion.position.e = olde;
+          // Runout / Pause screen Unload (0x0E) & Load (0x0F):
+          // Require hotend >= EXTRUDE_MINTEMP + 15 (185C). If nozzle timed out or is
+          // cooling, automatically reheat to the saved print/change target and show
+          // the heating prompt instead of grinding cold filament.
+          if (!RTS_HotendReadyForFilamentChange())
+          {
+            #if ENABLED(PREVENT_COLD_EXTRUSION)
+              constexpr celsius_t min_change_temp = (EXTRUDE_MINTEMP) + 15;
+              const celsius_t cur_target = thermalManager.degTargetHotend(0);
+              const celsius_t reheat_target =
+                (cur_target >= min_change_temp) ? cur_target :
+                ((pause_saved_hotend0_temp >= min_change_temp) ? pause_saved_hotend0_temp : (celsius_t)ChangeFilament0Temp);
+              if (cur_target < reheat_target) {
+                thermalManager.setTargetHotend(reheat_target, 0);
+                RTS_SndData(reheat_target, HEAD0_SET_TEMP_VP);
+              }
+              RTS_SndData((int)reheat_target, CHANGE_FILAMENT0_TEMP_VP);
+              RTS_SndData(ExchangePageBase + 24, ExchangepageAddr);
+              #if ENABLED(TJC_AVAILABLE)
+                LCD_SERIAL_2.printf("page warn2_filament");
+                LCD_SERIAL_2.printf("\xff\xff\xff");
+              #endif
+              SERIAL_ECHOLNPGM("Filament Load/Unload blocked (<185C): reheating hotend to ", reheat_target, "C");
+            #endif
+          }
+          else
+          {
+            if (recdat.data[0] == 0x0E)
+              motion.position.e -= Filament0LOAD;
+            else
+              motion.position.e += Filament0LOAD;
+            RTS_line_to_current(E_AXIS);
+            //333----
+            motion.position.e = olde;
+          }
         }
         else if(recdat.data[0] == 0x10)
         {
@@ -8266,6 +8320,21 @@
       LCD_SERIAL_2.printf("status_led2=0");
       LCD_SERIAL_2.printf("\xff\xff\xff");
     }
+  }
+
+  void RTS_Beep(const uint16_t duration_ms, const uint16_t frequency_hz/*=0*/) {
+    UNUSED(frequency_hz);
+    if (duration_ms == 0) return;
+    const uint16_t dur = _MIN(duration_ms, uint16_t(5000));
+    #if ENABLED(TJC_AVAILABLE)
+      LCD_SERIAL_2.printf("beep %u", (unsigned int)dur);
+      LCD_SERIAL_2.printf("\xff\xff\xff");
+    #elif ENABLED(RTS_AVAILABLE)
+      // DWIN T5L buzzer packet at SoundAddr (0x00A0): duration in 8 ms ticks proportional to P
+      const uint8_t ticks = constrain(dur / 8, 1, 255);
+      const unsigned long dwin_beep = (0x0001UL << 16) | ((unsigned long)ticks << 8) | 0x40UL;
+      rtscheck.RTS_SndData(dwin_beep, SoundAddr);
+    #endif
   }
 
 namespace ExtUI {

@@ -1228,7 +1228,7 @@
   #else
     #define FTM_SHAPING_DEFAULT_FREQ_X   37.0f    // (Hz) Default peak frequency used by input shapers
   #endif
-  #define FTM_SHAPING_ZETA_X            0.1f    // Zeta used by input shapers for X axis
+  #define FTM_SHAPING_ZETA_X            0.10f   // Zeta used by input shapers for X axis (light printhead)
   #define FTM_SHAPING_V_TOL_X           0.05f   // Vibration tolerance used by EI input shapers for X axis
 
   #define FTM_DEFAULT_SHAPER_Y      ftMotionShaper_ZV // Default shaper mode on Y axis
@@ -1241,7 +1241,7 @@
   #else
     #define FTM_SHAPING_DEFAULT_FREQ_Y   37.0f    // (Hz) Default peak frequency used by input shapers
   #endif
-  #define FTM_SHAPING_ZETA_Y            0.1f    // Zeta used by input shapers for Y axis
+  #define FTM_SHAPING_ZETA_Y            0.13f   // Zeta used by input shapers for Y axis (moving bed inertia)
   #define FTM_SHAPING_V_TOL_Y           0.05f   // Vibration tolerance used by EI input shapers for Y axis
 
   //#define FTM_SHAPER_Z                        // Include Z shaping support
@@ -1308,10 +1308,12 @@
    * These options cause FT Motion to delay for > 750µs after a DIR change on a given axis.
    * Disable only if you are certain that this can never happen with your TMC2208s.
    */
-  #if AXIS_DRIVER_TYPE_X(TMC2208) || AXIS_DRIVER_TYPE_X(TMC2208_STANDALONE)
+  // Neptune 3 Pro mounts TMC2209 drivers wired as A4988 Standalone in fixed StealthChop:
+  // enable FTM_DIR_CHANGE_HOLD on X and Y too to protect rapid direction reversals.
+  #if 1 || AXIS_DRIVER_TYPE_X(TMC2208) || AXIS_DRIVER_TYPE_X(TMC2208_STANDALONE)
     #define FTM_DIR_CHANGE_HOLD_X
   #endif
-  #if AXIS_DRIVER_TYPE_Y(TMC2208) || AXIS_DRIVER_TYPE_Y(TMC2208_STANDALONE)
+  #if 1 || AXIS_DRIVER_TYPE_Y(TMC2208) || AXIS_DRIVER_TYPE_Y(TMC2208_STANDALONE)
     #define FTM_DIR_CHANGE_HOLD_Y
   #endif
   #if AXIS_DRIVER_TYPE_Z(TMC2208) || AXIS_DRIVER_TYPE_Z(TMC2208_STANDALONE)
@@ -1345,7 +1347,7 @@
   #if ENABLED(INPUT_SHAPING_X)
     #if NEPTUNE_3_PRO  // Calibrated resonance frequency for this Elegoo Neptune 3 Pro
       #define SHAPING_FREQ_X  48.0        // (Hz) The default dominant resonant frequency on the X axis.
-      #define SHAPING_ZETA_X  0.1f        // Damping ratio of the X axis (range: 0.0 = no damping to 1.0 = critical damping).
+      #define SHAPING_ZETA_X  0.10f       // Damping ratio of the X axis (range: 0.0 = no damping to 1.0 = critical damping).
     #elif NEPTUNE_3_PLUS  // Calibration from vehystrix
       #define SHAPING_FREQ_X  36          // (Hz) The default dominant resonant frequency on the X axis.
       #define SHAPING_ZETA_X  0.15f       // Damping ratio of the X axis (range: 0.0 = no damping to 1.0 = critical damping).
@@ -1360,7 +1362,7 @@
   #if ENABLED(INPUT_SHAPING_Y)
     #if NEPTUNE_3_PRO  // Calibrated resonance frequency for this Elegoo Neptune 3 Pro
       #define SHAPING_FREQ_Y  39.0        // (Hz) The default dominant resonant frequency on the Y axis.
-      #define SHAPING_ZETA_Y  0.1f        // Damping ratio of the Y axis (range: 0.0 = no damping to 1.0 = critical damping).
+      #define SHAPING_ZETA_Y  0.13f       // Damping ratio of the Y axis (range: 0.0 = no damping to 1.0 = critical damping).
     #elif NEPTUNE_3_PLUS  // Calibration from vehystrix
       #define SHAPING_FREQ_Y  29.5       // (Hz) The default dominant resonant frequency on the Y axis.
       #define SHAPING_ZETA_Y  0.1f       // Damping ratio of the Y axis (range: 0.0 = no damping to 1.0 = critical damping).
@@ -1561,7 +1563,7 @@
  * vibration and surface artifacts. The algorithm adapts to provide the best possible step smoothing at the
  * lowest stepping frequencies.
  */
-#define ADAPTIVE_STEP_SMOOTHING
+//#define ADAPTIVE_STEP_SMOOTHING  // Disabled: redundant with FT_MOTION (FTM_FS=1000 Hz); frees Flash & ISR cycles
 
 // Marlin 2.1.x replacement for SQUARE_WAVE_STEPPING (halves step ISR load on supported TMC axes;
 // hardware-safe on standalone drivers via AXIS_HAS_DEDGE gating).
@@ -1692,26 +1694,23 @@
   #endif
 #endif
 
+// X-Axis Twist Compensation (M423): enabled outside HAS_MARLINUI_MENU so it compiles on DGUS/TJC builds.
+#if HAS_BED_PROBE
+  #define X_AXIS_TWIST_COMPENSATION
+  #if ENABLED(X_AXIS_TWIST_COMPENSATION)
+    #define XATC_START_Z 0.0
+    #define XATC_MAX_POINTS 3               // Number of X-axis sample points (left, center, right)
+    #define XATC_Y_POSITION Y_CENTER        // (mm) Y position to probe
+    #define XATC_Z_OFFSETS { 0, 0, 0 }      // Z offsets for X axis sample points
+  #endif
+#endif
+
 #if HAS_MARLINUI_MENU
 
   #if HAS_BED_PROBE
 
     // Show Deploy / Stow Probe options in the Motion menu.
     #define PROBE_DEPLOY_STOW_MENU
-
-    // Add calibration in the Probe Offsets menu to compensate for X-axis twist.
-    //#define X_AXIS_TWIST_COMPENSATION
-    #if ENABLED(X_AXIS_TWIST_COMPENSATION)
-      /**
-       * Enable to init the Probe Z-Offset when starting the Wizard.
-       * Use a height slightly above the estimated nozzle-to-probe Z offset.
-       * For example, with an offset of -5, consider a starting height of -4.
-       */
-      #define XATC_START_Z 0.0
-      #define XATC_MAX_POINTS 3             // Number of points to probe in the wizard
-      #define XATC_Y_POSITION Y_CENTER      // (mm) Y position to probe
-      #define XATC_Z_OFFSETS { 0, 0, 0 }    // Z offsets for X axis sample points
-    #endif
 
   #endif // HAS_BED_PROBE
 
@@ -1867,7 +1866,7 @@
 #if HAS_DISPLAY && ANY(HAS_MEDIA, SET_PROGRESS_MANUALLY)
   #define SHOW_PROGRESS_PERCENT           // Show print progress percentage (doesn't affect progress bar)
   #define SHOW_ELAPSED_TIME               // Display elapsed printing time (prefix 'E')
-  //#define SHOW_REMAINING_TIME           // Display estimated time to completion (prefix 'R')
+  #define SHOW_REMAINING_TIME             // Display estimated time to completion (prefix 'R')
   #if ENABLED(SET_INTERACTION_TIME)
     #define SHOW_INTERACTION_TIME         // Display time until next user interaction ('C' = filament change)
   #endif
@@ -1895,7 +1894,7 @@
    *
    * :['SPI_HALF_SPEED', 'SPI_QUARTER_SPEED', 'SPI_EIGHTH_SPEED']
    */
-  //#define SD_SPI_SPEED SPI_HALF_SPEED
+  #define SD_SPI_SPEED SPI_FULL_SPEED
 
   /**
    * Reinit the LCD after SD Card insert/remove or when entering the menu.
@@ -2573,7 +2572,7 @@
       #define ADVANCE_TAU 0.02       // (s) Smoothing time to reduce extruder acceleration
     #endif
     #define SMOOTH_LIN_ADV_HZ 1000   // (Hz) How often to update extruder speed
-    #define INPUT_SHAPING_E_SYNC     // Synchronize the extruder-shaped XY axes (to increase precision)
+    //#define INPUT_SHAPING_E_SYNC   // Disabled: FTMotion handles E-sync natively; avoids extra ISR load on fast G2/G3 arcs
   #endif
 #endif
 
@@ -2636,10 +2635,12 @@
  * the probe to be unable to reach any points.
  */
 #if PROBE_SELECTED && !IS_KINEMATIC
-  //#define PROBING_MARGIN_LEFT PROBING_MARGIN
-  //#define PROBING_MARGIN_RIGHT PROBING_MARGIN
-  //#define PROBING_MARGIN_FRONT PROBING_MARGIN
-  //#define PROBING_MARGIN_BACK PROBING_MARGIN
+  // Neptune 3 Pro (235x232 mm, NOZZLE_TO_PROBE_OFFSET {-28.5, 22, 0}):
+  // Probe grid X [20.0 .. 206.0] (nozzle 48.5..234.5), Y [24.0 .. 212.0] (nozzle 2.0..190.0)
+  #define PROBING_MARGIN_LEFT  20
+  #define PROBING_MARGIN_RIGHT 29
+  #define PROBING_MARGIN_FRONT 24
+  #define PROBING_MARGIN_BACK  20
 #endif
 
 #if ANY(MESH_BED_LEVELING, AUTO_BED_LEVELING_UBL)
@@ -2754,11 +2755,11 @@
 //
 #define ARC_SUPPORT                   // Requires ~3226 bytes
 #if ENABLED(ARC_SUPPORT)
-  #define MIN_ARC_SEGMENT_MM      0.5 // (mm) Minimum length of each arc segment
-  #define MAX_ARC_SEGMENT_MM      1.0 // (mm) Maximum length of each arc segment
-  #define MIN_CIRCLE_SEGMENTS    72   // Minimum number of segments in a complete circle
+  #define MIN_ARC_SEGMENT_MM      0.2 // (mm) Minimum length of each arc segment (0.4 mm nozzle)
+  #define MAX_ARC_SEGMENT_MM      0.5 // (mm) Maximum length of each arc segment (<8 um chord error)
+  #define MIN_CIRCLE_SEGMENTS    72   // Minimum number of segments in a complete circle (max small-hole roundness)
   //#define ARC_SEGMENTS_PER_SEC 50   // Use the feedrate to choose the segment length
-  #define N_ARC_CORRECTION       25   // Number of interpolated segments between corrections
+  #define N_ARC_CORRECTION       15   // Number of interpolated segments between corrections
   //#define ARC_P_CIRCLES             // Enable the 'P' parameter to specify complete circles
 #endif
 
@@ -2797,7 +2798,7 @@
 // @section motion
 
 // Moves (or segments) with fewer steps than this will be joined with the next move
-#define MIN_STEPS_PER_SEGMENT 8
+#define MIN_STEPS_PER_SEGMENT 6
 
 /**
  * Minimum delay before and after setting the stepper DIR (in ns)
@@ -2812,8 +2813,8 @@
  *
  * Override the default value based on the driver type set in Configuration.h.
  */
-//#define MINIMUM_STEPPER_POST_DIR_DELAY 650
-//#define MINIMUM_STEPPER_PRE_DIR_DELAY 650
+#define MINIMUM_STEPPER_POST_DIR_DELAY 400
+#define MINIMUM_STEPPER_PRE_DIR_DELAY 400
 
 /**
  * Minimum stepper driver pulse width (in ns)
@@ -2827,7 +2828,7 @@
  *
  * Override the default value based on the driver type set in Configuration.h.
  */
-//#define MINIMUM_STEPPER_PULSE_NS 2000
+#define MINIMUM_STEPPER_PULSE_NS 1000
 
 /**
  * Maximum stepping rate (in Hz) the stepper driver allows
@@ -2878,7 +2879,7 @@
  *  - Other output doesn't need to be that speedy.
  * :[0, 2, 4, 8, 16, 32, 64, 128, 256]
  */
-#define TX_BUFFER_SIZE 32
+#define TX_BUFFER_SIZE 64
 
 /**
  * Host Receive Buffer Size
@@ -2886,7 +2887,7 @@
  * To use flow control, set this buffer size to at least 1024 bytes.
  * :[0, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048]
  */
-#define RX_BUFFER_SIZE 128
+#define RX_BUFFER_SIZE 256
 
 #if RX_BUFFER_SIZE >= 1024
   // Enable to have the controller send XON/XOFF control characters to
@@ -3190,11 +3191,11 @@
   #define FILAMENT_UNLOAD_PURGE_LENGTH         8  // (mm) An unretract is done, then this length is purged.
   #define FILAMENT_UNLOAD_PURGE_FEEDRATE      25  // (mm/s) feedrate to purge before unload
 
-  #define PAUSE_PARK_NOZZLE_TIMEOUT           45  // (seconds) Time limit before the nozzle is turned off for safety.
+  #define PAUSE_PARK_NOZZLE_TIMEOUT          300  // (seconds) Time limit (5 min) before the nozzle is turned off for safety.
   #define FILAMENT_CHANGE_ALERT_BEEPS         10  // Number of alert beeps to play when a response is needed.
   #define PAUSE_PARK_NO_STEPPER_TIMEOUT           // Enable for XYZ steppers to stay powered on during filament change.
   //#define FILAMENT_CHANGE_RESUME_ON_INSERT      // Automatically continue / load filament when runout sensor is triggered again.
-  //#define PAUSE_REHEAT_FAST_RESUME              // Reduce number of waits by not prompting again post-timeout before continuing.
+  #define PAUSE_REHEAT_FAST_RESUME                // Reduce number of waits by not prompting again post-timeout before continuing.
 
   #define PARK_HEAD_ON_PAUSE                      // Park the nozzle during pause and filament change.
   //#define HOME_BEFORE_FILAMENT_CHANGE           // If needed, home before parking for filament change
@@ -4248,7 +4249,7 @@
  * workspace offsets to slightly optimize performance.
  * G92 will revert to its behavior from Marlin 1.0.
  */
-//#define NO_WORKSPACE_OFFSETS
+#define NO_WORKSPACE_OFFSETS
 
 /**
  * Disable M206 and M428 if you don't need home offsets.

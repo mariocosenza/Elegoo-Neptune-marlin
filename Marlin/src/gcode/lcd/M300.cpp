@@ -28,6 +28,9 @@
 
 #include "../../lcd/marlinui.h" // i2c-based BUZZ
 #include "../../libs/buzzer.h"  // Buzzer, if possible
+#if ANY(TJC_AVAILABLE, RTS_AVAILABLE)
+  #include "../../lcd/extui/dgus/elegoo/DGUSDisplayDef.h"
+#endif
 
 /**
  * M300: Play a Tone / Add a tone to the queue
@@ -39,15 +42,6 @@
  *  E<0|1>       - Mute or enable sound
  */
 void GcodeSuite::M300() {
-  #ifdef TJC_AVAILABLE
-    uint16_t duration = parser.ushortval('P', 1000);
-    char temp[16];
-    memset(temp,0,sizeof(temp));
-    sprintf(temp, "beep %d", duration); 
-    LCD_SERIAL_2.printf(temp);
-    LCD_SERIAL_2.printf("\xff\xff\xff");
-  #else
-
   #if ENABLED(SOUND_MENU_ITEM)
     if (parser.seen('E')) {
       ui.sound_on = parser.value_bool();
@@ -61,9 +55,17 @@ void GcodeSuite::M300() {
   // Limits the tone duration to 0-5 seconds.
   NOMORE(duration, 5000U);
 
-  BUZZ(duration, frequency);
-
-  #endif  // NOT TJC_AVAILABLE
+  #if ANY(TJC_AVAILABLE, RTS_AVAILABLE)
+    if (duration > 0) {
+      // Forward non-silent tones to the stock TJC/DWIN buzzer with duration proportional to P,
+      // then wait safely so multi-note melodies (e.g. Pink Panther) do not overwrite each other.
+      if (!parser.seen('S') || frequency > 0)
+        RTS_Beep(duration, frequency);
+      safe_delay(duration);
+    }
+  #else
+    BUZZ(duration, frequency);
+  #endif
 }
 
 #endif // HAS_SOUND

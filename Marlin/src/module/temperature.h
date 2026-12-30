@@ -1286,7 +1286,7 @@ class Temperature {
           MPC_autotuner(const uint8_t extruderIdx);
           ~MPC_autotuner();
           MeasurementState measure_ambient_temp();
-          MeasurementState measure_heatup();
+          MeasurementState measure_heatup(const celsius_float_t target_temp=200.0f);
           MeasurementState measure_transfer();
 
           celsius_float_t get_ambient_temp() { return ambient_temp; }
@@ -1334,7 +1334,7 @@ class Temperature {
       };
 
       enum MPCTuningType { AUTO, FORCE_ASYMPTOTIC, FORCE_DIFFERENTIAL };
-      static void MPC_autotune(const uint8_t e, MPCTuningType tuning_type);
+      static void MPC_autotune(const uint8_t e, MPCTuningType tuning_type=AUTO, const celsius_float_t target_temp=200.0f);
 
     #endif // MPC_AUTOTUNE
 

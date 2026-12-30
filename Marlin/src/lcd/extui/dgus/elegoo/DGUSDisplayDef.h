@@ -394,6 +394,7 @@
   void RTS_MoveAxisHoming();
   void EachMomentUpdate();
   void RTS_SetCaseLight(bool active);
+  void RTS_Beep(const uint16_t duration_ms, const uint16_t frequency_hz=0);
 
   #define MACVERSION              STRING_CONFIG_H_AUTHOR
   
