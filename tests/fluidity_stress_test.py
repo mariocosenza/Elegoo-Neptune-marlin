@@ -861,13 +861,13 @@ def generate_05_fluidity_and_7x7_mesh_test(out_dir: Path) -> Path:
             prev_x, prev_y = px, py
 
     # =========================================================================
-    # End G-code — Safe Park, Cooldown & Pink Panther Melody (M300 + G4)
+    # End G-code — Safe Park, Cooldown & We Will Rock You x2 Rhythm (M300 + G4)
     # =========================================================================
     lines.extend(
         [
             "",
             "; =====================================================================",
-            "; End G-code — Safe Park, Cooldown & Pink Panther Melody (M300 + G4)",
+            "; End G-code — Safe Park, Cooldown & We Will Rock You x2 (DWIN Buzzer)",
             "; =====================================================================",
             "G1 E-2.0 F2400 ; Retract",
             "G1 Z15.00 F1800 ; Raise Z safely before parking",
@@ -877,33 +877,19 @@ def generate_05_fluidity_and_7x7_mesh_test(out_dir: Path) -> Path:
             "M140 S0 ; Bed off",
             "M84 ; Disable steppers",
             "M117 Stress Test Done",
-            "; --- Pink Panther Theme (Henry Mancini, E5 minor) ---",
-            "M300 S622 P140 ; D#5",
-            "M300 S659 P320 ; E5",
-            "G4 P180",
-            "M300 S740 P140 ; F#5",
-            "M300 S784 P320 ; G5",
-            "G4 P180",
-            "M300 S622 P130 ; D#5",
-            "M300 S659 P260 ; E5",
-            "G4 P60",
-            "M300 S740 P130 ; F#5",
-            "M300 S784 P260 ; G5",
-            "G4 P60",
-            "M300 S1047 P140 ; C6",
-            "M300 S988 P260 ; B5",
-            "G4 P60",
-            "M300 S659 P140 ; E5",
-            "M300 S784 P260 ; G5",
-            "G4 P60",
-            "M300 S988 P140 ; B5",
-            "M300 S932 P520 ; A#5",
-            "G4 P90",
-            "M300 S880 P130 ; A5",
-            "M300 S784 P130 ; G5",
-            "M300 S659 P130 ; E5",
-            "M300 S587 P130 ; D5",
-            "M300 S659 P550 ; E5",
+            "M400",
+            "; Completion rhythm (We Will Rock You x2 - optimized for monotonic DWIN buzzer)",
+            "M300 S1000 P120",
+            "G4 P120",
+            "M300 S1000 P120",
+            "G4 P120",
+            "M300 S1000 P300",
+            "G4 P400",
+            "M300 S1000 P120",
+            "G4 P120",
+            "M300 S1000 P120",
+            "G4 P120",
+            "M300 S1000 P300",
             "",
         ]
     )
@@ -1097,7 +1083,7 @@ def verify_05_gcode_geometry(gcode_path: Path) -> tuple[bool, str]:
 
     required_layers = {0.20, 0.40, 0.60}
     missing_layers = sorted(required_layers - set(layers.keys()))
-    melody_ok = m300_count >= 15 and g4_count >= 5
+    melody_ok = m300_count == 6 and g4_count == 5
 
     ok = (
         not collisions
@@ -1114,7 +1100,7 @@ def verify_05_gcode_geometry(gcode_path: Path) -> tuple[bool, str]:
             True,
             f"0 collisions across {total_segments} segments [{layer_summary}]; "
             f"{travel_moves} travels all Z-Hopped >= +0.40 mm; {arc_count} G2/G3 arcs; "
-            f"Pink Panther melody ({m300_count} M300 / {g4_count} G4)",
+            f"We Will Rock You x2 rhythm ({m300_count} M300 / {g4_count} G4)",
         )
 
     errors: list[str] = []

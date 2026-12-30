@@ -59,7 +59,7 @@ Run the 5 `.gcode` files extracted from **`Neptune-3-Pro-Firmware`** in order af
    - Print **`05_fluidity_and_7x7_mesh_test.gcode`** (PLA 210 °C / 60 °C, zero same-layer crossings, `+0.40 mm` Z-Hop on every travel move, verified automatically in CI):
      - **Phase A — Layer 1 (`Z = 0.20 mm`):** Outer perimeter (`215 × 212 mm`) + **9 disjoint calibration patches** (4 corners, 4 mid-edges, `100 × 100 mm` center base pad) to validate the 7×7 ABL mesh across the entire bed.
      - **Phase B — Layer 2 (`Z = 0.40 mm`):** High-speed concentric **`G2`/`G3` arcs** (`60 → 120 → 180 mm/s`, 4 mm radial spacing) printed cleanly on top of the center pad.
-     - **Phase C — Layer 3 (`Z = 0.60 mm`):** Fast **Gyroid infill** (`80 × 80 mm` @ `150 mm/s`) above the arcs to stress **`FT_MOTION` (`POLY5`, `X48 Y39`)** + **`SMOOTH_LIN_ADVANCE` (`K=0.075`)**, finishing with safe park and the **Pink Panther melody** (`M300` + `G4`).
+     - **Phase C — Layer 3 (`Z = 0.60 mm`):** Fast **Gyroid infill** (`80 × 80 mm` @ `150 mm/s`) above the arcs to stress **`FT_MOTION` (`POLY5`, `X48 Y39`)** + **`SMOOTH_LIN_ADVANCE` (`K=0.075`)**, finishing with safe park and the ***We Will Rock You* ×2 rhythm** (`M300` + `G4`, optimized for the monotonic DWIN buzzer).
 
 ---
 
@@ -100,6 +100,34 @@ G1 E-0.6 F2400 ; Anti-ooze micro-retraction
 G1 X6.0 Y20.0 Z0.28 F9000 ; Fast wipe snap-off
 G1 Z0.60 F1800 ; Z-Hop before moving to first layer
 G92 E0
+```
+
+### Recommended End G-Code (OrcaSlicer — Monotonic DWIN Buzzer)
+Parks safely, powers off heaters/fans/steppers, and plays the percussive ***We Will Rock You* ×2** completion rhythm tuned for the fixed-frequency DWIN piezoelectric buzzer:
+
+```gcode
+G91 ; Relative positioning
+G1 E-2.0 F2400 ; Retract filament
+G1 Z10.0 F1800 ; Raise Z safely
+G90 ; Absolute positioning
+G0 X10.0 Y220.0 F6000 ; Present print bed
+M106 S0 ; Cooling fan off
+M104 S0 ; Hotend off
+M140 S0 ; Bed off
+M84 ; Disable steppers
+M400
+; Completion rhythm (We Will Rock You x2 - optimized for monotonic DWIN buzzer)
+M300 S1000 P120
+G4 P120
+M300 S1000 P120
+G4 P120
+M300 S1000 P300
+G4 P400
+M300 S1000 P120
+G4 P120
+M300 S1000 P120
+G4 P120
+M300 S1000 P300
 ```
 
 ### Optional: X-Axis Twist Compensation (`M423`, 3 Points)
