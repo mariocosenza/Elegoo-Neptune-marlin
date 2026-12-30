@@ -1906,9 +1906,9 @@
  * These options are most useful for the BLTouch probe, but may also improve
  * readings with inductive probes and piezo sensors.
  */
-//#define PROBING_HEATERS_OFF       // Turn heaters off when probing
+#define PROBING_HEATERS_OFF         // Turn heaters off during probing to eliminate bed PWM EMI on inductive probe
 #if ENABLED(PROBING_HEATERS_OFF)
-  //#define WAIT_FOR_BED_HEATER     // Wait for bed to heat back up between probes (to improve accuracy)
+  //#define WAIT_FOR_BED_HEATER     // Kept disabled: bed thermal mass holds temp across 7x7 probing with zero delay
   //#define WAIT_FOR_HOTEND         // Wait for hotend to heat back up between probes (to improve accuracy & prevent cold extrude)
 #endif
 //#define PROBING_FANS_OFF          // Turn fans off when probing
@@ -3778,7 +3778,7 @@
  * which is not as annoying as with the hardware PWM. On the other hand, if this frequency
  * is too low, you should also increment SOFT_PWM_SCALE.
  */
-#define FAN_SOFT_PWM
+//#define FAN_SOFT_PWM  // Disabled: PA7 (TIM3_CH2) uses true 1000 Hz hardware PWM via FAST_PWM_FAN (no conflict/buzzing)
 
 /**
  * Incrementing this by 1 will double the software PWM frequency, affecting heaters, and

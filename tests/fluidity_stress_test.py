@@ -208,14 +208,14 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         "Factory defaults: X=48.0 Hz (zeta=0.10), Y=39.0 Hz (zeta=0.13), POLY5",
     )
     check(
-        "EDGE_STEPPING (Square Wave) & ADAPTIVE_STEP_SMOOTHING",
-        has_define(adv, "ADAPTIVE_STEP_SMOOTHING")
-        and (has_define(adv, "EDGE_STEPPING") or has_define(adv, "SQUARE_WAVE_STEPPING")),
-        "ADAPTIVE_STEP_SMOOTHING + EDGE_STEPPING (Marlin 2.1.x SQUARE_WAVE_STEPPING) enabled",
+        "EDGE_STEPPING Active & ADAPTIVE_STEP_SMOOTHING Disabled (FTM-Clean)",
+        (has_define(adv, "EDGE_STEPPING") or has_define(adv, "SQUARE_WAVE_STEPPING"))
+        and not has_define(adv, "ADAPTIVE_STEP_SMOOTHING"),
+        "EDGE_STEPPING enabled; ADAPTIVE_STEP_SMOOTHING disabled (redundant with FT_MOTION 1000 Hz)",
     )
     min_steps = get_define_int(adv, "MIN_STEPS_PER_SEGMENT")
     check(
-        "0.4mm Arc Calibration (0.2..0.5 mm, N=15, MinSeg=72) & Buffers",
+        "0.4mm Arc Calibration, Buffers & Clean HW Fan PWM (PA7)",
         has_define(adv, "SLOWDOWN")
         and has_define(adv, "SLOWDOWN_DIVISOR", "2")
         and (min_steps is not None and min_steps >= 8)
@@ -225,12 +225,15 @@ def check_static_config() -> list[tuple[str, bool, str]]:
         and has_define(adv, "MIN_CIRCLE_SEGMENTS", "72")
         and has_define(adv, "N_ARC_CORRECTION", "15")
         and has_define(adv, "FAST_PWM_FAN")
+        and not has_define(cfg, "FAN_SOFT_PWM")
+        and has_define(cfg, "PROBING_HEATERS_OFF")
+        and not has_define(cfg, "WAIT_FOR_BED_HEATER")
         and has_define(adv, "BLOCK_BUFFER_SIZE", "32")
         and has_define(adv, "BUFSIZE", "16")
         and has_define(adv, "RX_BUFFER_SIZE", "256")
         and has_define(adv, "TX_BUFFER_SIZE", "64")
         and has_define(adv, "LCD_BAUDRATE", "115200"),
-        f"Arcs 0.2..0.5mm (N=15, MinSeg=72), SLOWDOWN/2, MIN_STEPS={min_steps}, BLOCK=32, BUF=16, RX=256, TX=64",
+        f"Arcs 0.2..0.5mm (N=15, MinSeg=72), HW FAST_PWM_FAN (FAN_SOFT_PWM off), PROBING_HEATERS_OFF, BLOCK=32, RX=256, TX=64",
     )
     accel_match = re.search(
         r"#\s*if\s+NEPTUNE_3_PRO\s+#\s*define\s+DEFAULT_MAX_ACCELERATION\s*\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}",

@@ -1563,7 +1563,7 @@
  * vibration and surface artifacts. The algorithm adapts to provide the best possible step smoothing at the
  * lowest stepping frequencies.
  */
-#define ADAPTIVE_STEP_SMOOTHING
+//#define ADAPTIVE_STEP_SMOOTHING  // Disabled: redundant with FT_MOTION (FTM_FS=1000 Hz); frees Flash & ISR cycles
 
 // Marlin 2.1.x replacement for SQUARE_WAVE_STEPPING (halves step ISR load on supported TMC axes;
 // hardware-safe on standalone drivers via AXIS_HAS_DEDGE gating).
